@@ -163,18 +163,6 @@ modules:
       - -Dalsa=disabled
       - -Dlua=disabled
       - -Dmanpage-build=disabled
-    post-install:
-      # mpv installs libmpv.so.2.6.0 and no symlinks at all, so cargo's `-lmpv` cannot find anything to
-      # link against and the loader would have no libmpv.so.2 at runtime either. Derive both names from
-      # whatever version meson produced instead of hardcoding 2.6.0.
-      - |
-        cd /app/lib
-        so="$(ls libmpv.so.*.*.* | head -1)"
-        [ -n "$so" ] || { echo "limusic: no libmpv.so in /app/lib" >&2; exit 1; }
-        api="$(printf '%s' "$so" | cut -d. -f3)"
-        ln -sfn "$so" "libmpv.so.$api"
-        ln -sfn "libmpv.so.$api" libmpv.so
-        ls -l libmpv.so*
     sources:
       - type: archive
         url: https://github.com/mpv-player/mpv/archive/v0.42.0.tar.gz
@@ -229,7 +217,21 @@ modules:
         HOME: /run/build/limusic
         CARGO_HOME: /run/build/limusic/cargo
         XDG_CACHE_HOME: /run/build/limusic/.cache
+        # libmpv2-sys only emits `cargo:rustc-link-lib=mpv`, with no search path, so the linker has to
+        # be told where /app/lib is. Same reason as LIBRARY_PATH in docs/BUILD-PLATFORMS.md on macOS.
+        LIBRARY_PATH: /app/lib
     build-commands:
+      # mpv installs libmpv.so.2.6.0 and no symlinks, so `-lmpv` has nothing to resolve to and the
+      # loader would have no libmpv.so.2 at runtime either. Derive both names from whatever version
+      # meson produced rather than hardcoding 2.6.0.
+      - |
+        cd /app/lib
+        so="$(ls libmpv.so.*.*.* | head -1)"
+        [ -n "$so" ] || { echo "limusic: no libmpv.so in /app/lib" >&2; exit 1; }
+        api="$(printf '%s' "$so" | cut -d. -f3)"
+        ln -sfn "$so" "libmpv.so.$api"
+        ln -sfn "libmpv.so.$api" libmpv.so
+        ls -l libmpv.so*
       # Say what is missing by name instead of letting a 200 line cargo failure do it.
       - 'pkg-config --atleast-version=0.35 mpv || { echo "limusic: libmpv 0.35 or newer (API 2) is required" >&2; exit 1; }'
       - 'pkg-config --exists webkit2gtk-4.1 || { echo "limusic: webkit2gtk-4.1 is required" >&2; exit 1; }'
