@@ -1,0 +1,203 @@
+# Limusic as a Flatpak.
+#
+# Two callers read this file and nothing else defines what a Limusic Flatpak contains:
+#   scripts/flatpak.sh                   a local Linux build, for testing
+#   .github/workflows/flatpak-release.yml the bundle attached to a release
+#
+# RUNTIME CHOICE. org.gnome.Platform is the only mainstream runtime that ships webkit2gtk-4.1 and
+# GTK 3, which is what Tauri's Linux webview links against. The cost is that it carries no libmpv, so
+# everything the player needs is built here from source: ffmpeg, libass, libplacebo, libmpv. The
+# runtime's own ffmpeg is not reused on purpose: freedesktop-sdk builds it with
+# `--disable-decoder="h264,hevc,vc1,vvc"`, so music videos would decode to nothing.
+#
+# NETWORK DURING THE BUILD. flatpak-builder's build sandbox has no network unless a module asks for
+# it, and this build needs some: cargo fetches from crates.io, pnpm from the npm registry, and the
+# v8 crate downloads its prebuilt static library (deno_core powers rustypipe-botguard). So the
+# manifest-level `build-args` below turns it on for every module. Everything downloaded from a
+# tarball or git remote is still pinned by sha256 or commit, so a republished source cannot change
+# what ends up inside the bundle.
+#
+# The one thing this does NOT do is vendor Cargo and node_modules, so the build is not reproducible
+# offline and a Flathub submission would be rejected as is. Making it hermetic means adding
+# cargo-sources.json (flatpak-builder-tools/cargo) plus a pnpm source map
+# (flatpak-builder-tools/node), and pointing RUSTY_V8_ARCHIVE at a declared file source. It is not
+# done here because it buys nothing for a bundle we publish ourselves, and it is the slowest thing
+# to keep correct: every dependency bump would need the JSON regenerated.
+#
+# UPDATES. The bundle is not in latest.json and is not signed: Tauri's updater can only rewrite an
+# AppImage in place, and `can_self_update` (src-tauri/src/commands.rs) already reports false when
+# `Env::appimage` is unset, so the UI offers a download link instead of an update button. Flatpak
+# users install the next bundle with `flatpak install --reinstall`, or from a repository if one is
+# ever published.
+
+app-id: com.limusic.desktop
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: limusic
+
+build-options:
+  # See NETWORK DURING THE BUILD above. Without this the sandbox has none and cargo, pnpm and the v8
+  # build script all fail with connection errors.
+  build-args:
+    - --share=network
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  # Wayland first, X11 second: the app embeds mpv into its own GTK window, and on X11 that is an
+  # XID handed to mpv's `wid` property, so both sockets have to be present.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # MPRIS: souvlaki owns org.mpris.MediaPlayer2.limusic (src-tauri/src/media.rs), and Auto-pause
+  # (src-tauri/src/autopause.rs) lists other players, so it has to be able to see theirs.
+  - --own-name=org.mpris.MediaPlayer2.limusic
+  - --talk-name=org.mpris.MediaPlayer2.*
+  # Tray icon (StatusNotifierItem) and "now playing" notifications.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  # GTK reads the desktop's button layout, cursor and fonts through these.
+  - --filesystem=xdg-config/gtk-3.0:ro
+
+modules:
+  # ---------------------------------------------------------------- build tools (removed at the end)
+  # nodejs.org's tarball rather than an SDK component: freedesktop-sdk ships no node at all, and the
+  # frontend needs a specific major. The app module deletes it again, see "build tools do not ship".
+  - name: node
+    buildsystem: simple
+    build-commands:
+      - cp -a node-v22.20.0-linux-*/. /app/
+    sources:
+      - type: archive
+        url: https://nodejs.org/dist/v22.20.0/node-v22.20.0-linux-x64.tar.xz
+        sha256: 00bbd05e306ea68b6e13e17360d0e2f680b493ef95f2fea1c4296ff7437530bc
+        only-arches:
+          - x86_64
+      - type: archive
+        url: https://nodejs.org/dist/v22.20.0/node-v22.20.0-linux-arm64.tar.xz
+        sha256: 06907b9c088ce62305bc1530e5c1ae1510245114645768f7750c349c5b6fe667
+        only-arches:
+          - aarch64
+
+  # pnpm's own tarball, which is self contained (bin/pnpm.cjs plus a bundled dist/). Not
+  # `npm install -g pnpm`: that would need the registry reachable at build time for no reason.
+  - name: pnpm
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/node_modules/pnpm
+      - tar -xzf pnpm.tgz -C /app/lib/node_modules/pnpm --strip-components=1
+      - chmod 0755 /app/lib/node_modules/pnpm/bin/pnpm.cjs
+      - ln -s ../lib/node_modules/pnpm/bin/pnpm.cjs /app/bin/pnpm
+    sources:
+      - type: file
+        url: https://registry.npmjs.org/pnpm/-/pnpm-10.24.0.tgz
+        sha256: 196f4bd174ebcbd99786b33452f144cb2dc32ef4e7138ed44491e9d43d702d75
+        dest-filename: pnpm.tgz
+
+  # ------------------------------------------------------------------------ mpv and its missing deps
+  - name: ffmpeg
+    config-opts:
+      - --enable-shared
+      - --disable-static
+      - --disable-doc
+      - --disable-programs
+      - --disable-encoders
+      - --disable-muxers
+      - --disable-debug
+    sources:
+      - type: archive
+        url: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+        sha256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+
+  - name: libass
+    config-opts:
+      - --disable-static
+    sources:
+      - type: archive
+        url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+        sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+
+  # vo=gpu and mpv's rendering API are libplacebo since 0.37, so without this the app plays audio and
+  # draws no picture. Left on meson's defaults: glslang comes from the SDK and is what lets
+  # libplacebo compile shaders at runtime.
+  - name: libplacebo
+    buildsystem: meson
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  - name: libmpv
+    buildsystem: meson
+    config-opts:
+      - -Dlibmpv=true
+      - -Dbuild-date=false
+      - -Dalsa=disabled
+      - -Dlua=disabled
+      - -Dmanpage-build=disabled
+    sources:
+      - type: archive
+        url: https://github.com/mpv-player/mpv/archive/v0.42.0.tar.gz
+        sha256: bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd
+
+  # ----------------------------------------------------------------------------------------- app
+  - name: limusic
+    buildsystem: simple
+    build-options:
+      # The Rust toolchain lives in the SDK extension, not on the default PATH.
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        # Writable, per build: /run/build/limusic is this module's build directory. Without these the
+        # registry, git and store caches would go to a HOME the sandbox does not give us.
+        HOME: /run/build/limusic
+        CARGO_HOME: /run/build/limusic/cargo
+        XDG_CACHE_HOME: /run/build/limusic/.cache
+    build-commands:
+      # Say what is missing by name instead of letting a 200 line cargo failure do it.
+      - 'pkg-config --atleast-version=0.35 mpv || { echo "limusic: libmpv 0.35 or newer (API 2) is required" >&2; exit 1; }'
+      - 'pkg-config --exists webkit2gtk-4.1 || { echo "limusic: webkit2gtk-4.1 is required" >&2; exit 1; }'
+      - 'pkg-config --exists libsoup-3.0 || { echo "limusic: libsoup-3.0 is required" >&2; exit 1; }'
+      # The frontend first, because tauri-build embeds ui/build at compile time. `beforeBuildCommand`
+      # in tauri.conf.json would run `pnpm build` from the repo root, which has no package.json.
+      - cd ui && pnpm install --frozen-lockfile
+      - cd ui && pnpm build
+      # No tauri CLI: `cargo tauri build` only wraps this with the bundlers, and a Flatpak does its
+      # own bundling. tauri-build's generate_context! is what makes the binary self contained.
+      - cargo build --release --locked --bin limusic-app
+      - install -Dm755 target/release/limusic-app /app/bin/limusic
+      - install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.limusic.desktop.png
+      - install -Dm644 src-tauri/icons/64x64.png /app/share/icons/hicolor/64x64/apps/com.limusic.desktop.png
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.limusic.desktop.png
+      - install -Dm644 src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/com.limusic.desktop.png
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/com.limusic.desktop.png
+      - install -Dm644 flatpak/com.limusic.desktop.desktop /app/share/applications/com.limusic.desktop.desktop
+      # The release version is written into the AppStream entry from tauri.conf.json, so the two
+      # cannot drift the way a hand edited <releases> block does.
+      - |
+        VERSION=$(sed -n 's/^ *"version": "\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+        [ -n "$VERSION" ] || { echo "limusic: no version in tauri.conf.json" >&2; exit 1; }
+        sed "s/@VERSION@/$VERSION/g; s/@DATE@/$(date -u +%F)/g" flatpak/com.limusic.desktop.metainfo.xml > metainfo.xml
+        install -Dm644 metainfo.xml /app/share/metainfo/com.limusic.desktop.metainfo.xml
+      # Build tools, headers, static libs and docs do not ship. This is done here rather than with
+      # per-module `cleanup` lists so the order is obvious: nothing after this needs any of it.
+      - rm -rf /app/bin/node /app/bin/npm /app/bin/npx /app/bin/corepack /app/bin/pnpm
+      - rm -rf /app/include /app/lib/node_modules /app/lib/*.a /app/share/doc /app/share/man /app/share/systemtap
+      - rm -f /app/CHANGELOG.md /app/LICENSE /app/README.md
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - target
+          - node_modules
+          - ui/node_modules
+          - ui/build
+          - ui/.svelte-kit
+          - website
+          - flatpak/.build
+          - flatpak/.flatpak-builder

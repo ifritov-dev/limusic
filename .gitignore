@@ -31,3 +31,10 @@ rustypipe_reports/
 /plans
 scripts/bench.sh
 scripts/triage.py
+
+# Flatpak (scripts/flatpak.sh): flatpak-builder's state, the built app tree, the exported repo and
+# the bundle itself. All of it is regenerated from flatpak/com.limusic.desktop.yml.
+/flatpak/.build/
+/flatpak/.flatpak-builder/
+/flatpak/build-repo/
+/flatpak/build/

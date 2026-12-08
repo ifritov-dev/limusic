@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cut a signed release: publish the tag with an empty updater manifest, start the three CI builds,
+# Cut a signed release: publish the tag with an empty updater manifest, start the four CI builds,
 # build the .rpm locally while they run, then wait and verify the whole thing landed.
 #
 # ORDER MATTERS. The release is created and every workflow is dispatched BEFORE the local rpm
@@ -186,6 +186,7 @@ wait_for_run() { # $1 = workflow name, $2 = run id seen before the dispatch
 BEFORE_LINUX="$(latest_run "Linux release binaries")"
 BEFORE_WIN="$(latest_run "Windows release binaries")"
 BEFORE_MAC="$(latest_run "macOS release binaries")"
+BEFORE_FLATPAK="$(latest_run "Flatpak release bundle" || true)"
 
 # Dispatched from master rather than fired by the `release: published` event, and that ref matters:
 # Actions caches are readable only from the ref that wrote them plus the default branch. A
@@ -198,11 +199,16 @@ echo "==> Dispatching the build workflows…"
 gh workflow run "Linux release binaries"   --repo "$REPO" --ref master -f tag="$TAG"
 gh workflow run "Windows release binaries" --repo "$REPO" --ref master -f tag="$TAG"
 gh workflow run "macOS release binaries"   --repo "$REPO" --ref master -f tag="$TAG"
+# The Flatpak bundle rides the same release. It is a separate workflow, not a job in the Linux one,
+# so a broken manifest cannot take the AppImage down with it.
+gh workflow run "Flatpak release bundle"   --repo "$REPO" --ref master -f tag="$TAG" \
+  || echo "    WARNING: could not dispatch the Flatpak bundle (is flatpak-release.yml on master yet?)"
 
 RUN_LINUX="$(wait_for_run "Linux release binaries" "$BEFORE_LINUX" || true)"
 RUN_WIN="$(wait_for_run "Windows release binaries" "$BEFORE_WIN" || true)"
 RUN_MAC="$(wait_for_run "macOS release binaries" "$BEFORE_MAC" || true)"
-echo "    linux run ${RUN_LINUX:-?}, windows run ${RUN_WIN:-?}, macos run ${RUN_MAC:-?}"
+RUN_FLATPAK="$(wait_for_run "Flatpak release bundle" "$BEFORE_FLATPAK" || true)"
+echo "    linux run ${RUN_LINUX:-?}, windows run ${RUN_WIN:-?}, macos run ${RUN_MAC:-?}, flatpak run ${RUN_FLATPAK:-?}"
 
 # No rpm for a release candidate: an rpm install can't take an update, so it can't be on the beta
 # channel, and the RC's only audience is the beta channel.
@@ -253,6 +259,18 @@ for run in "$RUN_LINUX" "$RUN_WIN" "$RUN_MAC"; do
   fi
   gh run watch "$run" --repo "$REPO" --exit-status || CI_OK=0
 done
+
+# The Flatpak bundle is a convenience, like the deb: a release without it is still complete, and the
+# app's own updater never looks at it. So this waits for the run and warns, but does not turn the
+# release into an "incomplete" one.
+echo "==> Waiting for the Flatpak bundle…"
+if [ -z "${RUN_FLATPAK:-}" ] || [ "$RUN_FLATPAK" = "0" ]; then
+  echo "    could not resolve a run id, watch it at Actions instead"
+elif ! gh run watch "$RUN_FLATPAK" --repo "$REPO" --exit-status; then
+  echo >&2
+  echo "WARNING: the Flatpak bundle failed. $TAG is complete without it; rebuild the bundle with:" >&2
+  echo "      gh workflow run \"Flatpak release bundle\" --repo $REPO --ref master -f tag=$TAG" >&2
+fi
 
 echo "==> Verifying the published release…"
 # An RC is checked where the beta channel reads it, a release where everyone does.

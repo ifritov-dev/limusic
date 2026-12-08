@@ -63,6 +63,36 @@ cargo tauri build --bundles deb   # → target/release/bundle/deb/limusic_*.deb
   and the bundle ships nothing extra.
 - **Karaoke GPU on Linux x86_64:** uses the ONNX Runtime WebGPU plugin over Vulkan (Intel, AMD, NVIDIA), opt-in through Settings > Karaoke > Processor > Graphics card. It needs `libvulkan.so.1`, a Vulkan driver (Mesa or the NVIDIA proprietary one) and glibc 2.28 or newer; on any failure karaoke falls back to the CPU.
 
+### Flatpak
+
+```bash
+scripts/flatpak.sh                  # → flatpak/build/com.limusic.desktop-<version>-<arch>.flatpak
+scripts/flatpak.sh --install        # build, then install it and exit with `flatpak run com.limusic.desktop`
+```
+
+Linux only (flatpak-builder needs user namespaces, so it does not run on macOS). The first build
+installs the GNOME 51 runtime and SDK (~1.5 GB) and compiles ffmpeg, libplacebo and libmpv from
+source before it reaches the app, so budget 20 to 30 minutes. Later runs reuse
+`flatpak/.flatpak-builder/`.
+
+- The manifest is `flatpak/com.limusic.desktop.yml` and it is the only description of the bundle:
+  `scripts/flatpak.sh` and `.github/workflows/flatpak-release.yml` both run it.
+- **Why GNOME and not KDE:** `org.gnome.Platform` is the runtime that ships webkit2gtk-4.1 and GTK 3,
+  which the Tauri webview links against. It has no libmpv and no usable ffmpeg (freedesktop-sdk
+  builds that one with `--disable-decoder="h264,hevc,vc1,vvc"`), so both are built in the manifest.
+- **The build has network.** flatpak-builder's sandbox has none by default and the manifest turns it
+  on, because cargo, pnpm and the v8 crate (`deno_core`, for `rustypipe-botguard`) all fetch during
+  the build. Tarballs and git remotes are still pinned by hash and commit. A Flathub-ready build
+  would need `cargo-sources.json` and a vendored `node_modules` instead; nothing else does.
+- **No updater.** Tauri's updater can only rewrite an AppImage, so `can_self_update` reports false
+  and the UI shows a download link. Install the next bundle with `flatpak install --reinstall`.
+- Formatting and tests inside the sandbox are not run; the workflow builds and checks the bundle,
+  and `cargo test` stays a local command.
+
+The release bundle is built by `.github/workflows/flatpak-release.yml`, which `scripts/release.sh`
+dispatches with the other three legs. A failure there is a warning, not an incomplete release: the
+AppImage and the deb do not depend on it.
+
 ---
 
 ## Windows

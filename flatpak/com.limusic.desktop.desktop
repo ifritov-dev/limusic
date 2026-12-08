@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Limusic
+GenericName=Music Player
+Comment=Desktop YouTube Music client
+Exec=limusic %u
+Icon=com.limusic.desktop
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=music;youtube;streaming;player;
+# Deep links (limusic://...) come in as the URI argument, and the handler has to be declared or
+# xdg-open has nothing to route them to.
+MimeType=x-scheme-handler/limusic;
+# Matches the WM_CLASS the binary sets from argv[0]. The file name is the app id, which is how
+# Wayland and the Flatpak portal find the entry.
+StartupWMClass=limusic
