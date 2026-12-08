@@ -77,11 +77,37 @@ jobs:
             fi
           fi
 
+      # The runner image already has none of this. The step timeout is there because `apt-get update`
+      # against a slow mirror once sat on its own for eight minutes and would otherwise have eaten the
+      # job's two hours.
       - name: Install flatpak-builder
+        timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get update -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             flatpak flatpak-builder desktop-file-utils appstream
+
+      # Two caches, for two different reasons. The runtimes are ~1.5 GB and never change between
+      # releases. The builder state is what makes ffmpeg, libmpv and the Rust toolchain reusable:
+      # without it every run compiles all of it and the app from scratch, which is ~10 minutes of pure
+      # waiting before cargo even starts. The key is the manifest's hash, so changing the recipe gets
+      # a clean build instead of a stale one, and restore-keys falls back to the previous state.
+      - name: Prepare the cache directories
+        run: mkdir -p flatpak/.flatpak-builder "$HOME/.local/share/flatpak"
+
+      - name: Cache the Flatpak runtimes
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-runtimes-gnome-51
+
+      - name: Cache the flatpak-builder state
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: flatpak/.flatpak-builder
+          key: flatpak-state-${{ hashFiles('flatpak/com.limusic.desktop.yml') }}
+          restore-keys: |
+            flatpak-state-
 
       # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, and bubblewrap cannot
       # create the build sandbox without them ("bwrap: setting up uid map: Permission denied").
