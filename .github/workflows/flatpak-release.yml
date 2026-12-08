@@ -1,0 +1,171 @@
+name: Flatpak release bundle
+
+# Builds com.limusic.desktop from the tagged source and attaches the single-file bundle to a release
+# that ALREADY EXISTS.
+#
+# DISPATCH ONLY, for the same reason linux-release.yml is: Actions caches are ref scoped, so a run
+# triggered by `release: published` executes on the tag ref and shares nothing with the next release.
+# scripts/release.sh dispatches this one alongside the other three.
+#
+# The bundle is unsigned and stays out of latest.json. Tauri's updater rewrites AppImages in place
+# and nothing else, and `can_self_update` (src-tauri/src/commands.rs) already reports false when
+# `Env::appimage` is unset, so a Flatpak install shows a download link instead of an update button.
+# Flatpak users update by installing the next bundle.
+#
+# It can also be run by hand against an older tag to backfill:
+#   Actions ▸ Flatpak release bundle ▸ Run workflow ▸ tag = v1.5.0
+#
+# The build is flatpak/com.limusic.desktop.yml, run through scripts/flatpak.sh, the same entry point
+# a local build uses.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build the Flatpak bundle for (e.g. v1.5.0)
+        required: true
+        type: string
+      dry_run:
+        description: Build and check the bundle, but attach nothing to the release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write # upload assets onto the release
+
+concurrency:
+  group: flatpak-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # ffmpeg, libplacebo, libmpv and the Rust app (deno_core downloads V8) from scratch. One hour is
+    # the tail on a slow runner, not the expectation.
+    timeout-minutes: 120
+    env:
+      APP_ID: com.limusic.desktop
+    steps:
+      - name: Resolve the tag
+        id: rel
+        run: |
+          TAG="${{ inputs.tag }}"
+          [ -n "$TAG" ] || { echo "::error::no tag to build for"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # Pinned by SHA like every action in the other release workflows: this job runs unattended
+      # against a public release and nothing here should be able to change under it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.rel.outputs.tag }}
+          persist-credentials: false
+
+      # The tag is the contract: the bundle must be built from the source that tag points at. A dry
+      # run may disagree, because that is how this workflow gets tested against a branch, and a dry
+      # run attaches nothing.
+      - name: Check the tag matches the app version
+        run: |
+          VERSION="$(jq -r .version src-tauri/tauri.conf.json)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [ "v$VERSION" != "${{ steps.rel.outputs.tag }}" ]; then
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              echo "::warning::dry run: built ref is ${{ steps.rel.outputs.tag }} but the app version is $VERSION"
+            else
+              echo "::error::tauri.conf.json says $VERSION but the tag is ${{ steps.rel.outputs.tag }}. Was the version bump committed before the tag was cut?"
+              exit 1
+            fi
+          fi
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            flatpak flatpak-builder desktop-file-utils appstream
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, and bubblewrap cannot
+      # create the build sandbox without them ("bwrap: setting up uid map: Permission denied").
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Gitignored and read by build.rs, so it is never in the checkout. A Flatpak without it simply
+      # ships without Last.fm scrobbling, which is a warning, not a failure.
+      - name: Last.fm API keys
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: |
+          if [ -n "$LASTFM_API_KEY" ] && [ -n "$LASTFM_API_SECRET" ]; then
+            printf 'LIMUSIC_LASTFM_API_KEY=%s\nLIMUSIC_LASTFM_API_SECRET=%s\n' \
+              "$LASTFM_API_KEY" "$LASTFM_API_SECRET" > src-tauri/lastfm.keys
+            echo "lastfm.keys written"
+          else
+            echo "::warning::LASTFM_API_KEY / LASTFM_API_SECRET secrets not set, this Flatpak ships without Last.fm scrobbling"
+          fi
+
+      # The runner's flatpak/ directory ends up in the source of the app module (the manifest uses a
+      # dir source), and src-tauri/lastfm.keys above has to be there before that copy happens. Both
+      # are why this does not build from a detached git source.
+      - name: Build the bundle
+        run: scripts/flatpak.sh
+
+      # The bundle installing proves nothing about whether the app can start: a libmpv built against
+      # the wrong ffmpeg, or a missed runtime dependency, only shows up when the loader runs. These
+      # checks run the real sandbox.
+      - name: Check the bundle installs and resolves every library
+        run: |
+          set -euo pipefail
+          APP=flatpak/.build/files
+          [ -x "$APP/bin/limusic" ] || { echo "::error::no /app/bin/limusic in the build"; exit 1; }
+          [ -f "$APP/share/applications/$APP_ID.desktop" ] || { echo "::error::no desktop file"; exit 1; }
+          [ -f "$APP/share/metainfo/$APP_ID.metainfo.xml" ] || { echo "::error::no AppStream file"; exit 1; }
+          grep -qx "Icon=$APP_ID" "$APP/share/applications/$APP_ID.desktop" \
+            || { echo "::error::the desktop file's Icon= does not name the app id"; exit 1; }
+          # Build tools and headers are removed on purpose; if they are back, someone rewrote the
+          # cleanup lines and the bundle is carrying node.
+          [ ! -e "$APP/bin/node" ] || { echo "::error::node shipped inside the bundle"; exit 1; }
+          [ ! -e "$APP/lib/node_modules" ] || { echo "::error::node's modules shipped inside the bundle"; exit 1; }
+
+          appstreamcli validate --no-net "$APP/share/metainfo/$APP_ID.metainfo.xml"
+          desktop-file-validate "$APP/share/applications/$APP_ID.desktop"
+
+          BUNDLE="$(ls flatpak/build/*.flatpak 2>/dev/null | head -1)"
+          [ -n "$BUNDLE" ] || { echo "::error::scripts/flatpak.sh produced no bundle"; exit 1; }
+          flatpak install --user --noninteractive -y "$BUNDLE"
+          # ldd inside the app's own sandbox, which is the environment that has to satisfy the links.
+          MISSING="$(flatpak run --command=sh "$APP_ID" -c 'ldd /app/bin/limusic /app/lib/libmpv.so* 2>/dev/null' \
+                     | awk '/not found/{print $1}' | sort -u || true)"
+          if [ -n "$MISSING" ]; then
+            echo "::error::the app links libraries the runtime does not provide:"
+            echo "$MISSING"
+            exit 1
+          fi
+          echo "every DT_NEEDED resolves inside the sandbox"
+          du -sh "$APP" "$BUNDLE"
+
+      - name: Dry run, keep the bundle as an artifact
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: limusic-flatpak-dry-run-${{ steps.rel.outputs.tag }}
+          path: flatpak/build/*.flatpak
+          if-no-files-found: error
+          # Unreleased build on a public repository, same one-day rule as the AppImage artifact.
+          retention-days: 1
+          # The bundle is already a compressed archive.
+          compression-level: 0
+
+      # No retry loop like linux-release.yml: there is one upload, `--clobber` makes a re-dispatch
+      # idempotent, and nothing here merges a shared manifest that a second job could clobber.
+      - name: Attach the bundle
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.rel.outputs.tag }}"
+          BUNDLE="$(ls "flatpak/build/$APP_ID-$VERSION"-*.flatpak 2>/dev/null | head -1)"
+          [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ] || { echo "::error::no bundle for $VERSION"; ls -R flatpak/build; exit 1; }
+          sha256sum "$BUNDLE" > "$BUNDLE.sha256"
+          gh release upload "$TAG" "$BUNDLE" "$BUNDLE.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          echo "attached $(basename "$BUNDLE")"
