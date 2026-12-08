@@ -106,40 +106,6 @@ modules:
         sha256: 196f4bd174ebcbd99786b33452f144cb2dc32ef4e7138ed44491e9d43d702d75
         dest-filename: pnpm.tgz
 
-  # Rust from the official static tarball rather than org.freedesktop.Sdk.Extension.rust-stable: that
-  # extension only publishes freedesktop-sdk branches (24.08, 25.08, 26.08) and flatpak-builder asks
-  # the remote for the SDK's own branch (51), so there is no way to name it here. The hashes come from
-  # Rust's signed channel manifest, and the app module deletes the toolchain again.
-  - name: rust
-    buildsystem: simple
-    build-commands:
-      - |
-        case "$(uname -m)" in
-          x86_64) TRIPLE=x86_64-unknown-linux-gnu ;;
-          aarch64) TRIPLE=aarch64-unknown-linux-gnu ;;
-          *) echo "limusic: unsupported architecture $(uname -m)" >&2; exit 1 ;;
-        esac
-        mkdir -p rust
-        tar -xf rust.tar.xz --strip-components=1 -C rust
-        cd rust
-        ./install.sh --prefix=/app --disable-ldconfig --components=rustc,cargo,rust-std-"$TRIPLE"
-        # Fail here, with a name, rather than at `cargo build` with a segfault.
-        rustc --version
-        cargo --version
-    sources:
-      - type: file
-        url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
-        sha256: cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea
-        dest-filename: rust.tar.xz
-        only-arches:
-          - x86_64
-      - type: file
-        url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz
-        sha256: 480fe52727ce7372f0b2597c24e462bb3f25d1dc534a05c3e003cf7254e69153
-        dest-filename: rust.tar.xz
-        only-arches:
-          - aarch64
-
   # ------------------------------------------------------------------------ mpv and its missing deps
   - name: ffmpeg
     build-options:
@@ -201,6 +167,45 @@ modules:
       - type: archive
         url: https://github.com/mpv-player/mpv/archive/v0.42.0.tar.gz
         sha256: bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd
+
+  # ORDER IS LOAD BEARING. Rust comes after the C libraries, not with node and pnpm, because a module
+  # with `strip: true` makes flatpak-builder run its strip pass over everything installed so far, and a
+  # stripped rustc segfaults on `rustc -vV` ("signal: 11"). Being last, this toolchain is never
+  # stripped, and the app module deletes it again.
+  #
+  # It is the official static tarball rather than org.freedesktop.Sdk.Extension.rust-stable: that
+  # extension only publishes freedesktop-sdk branches (24.08, 25.08, 26.08) and the remote is asked for
+  # the SDK's own branch (51), so there is no way to name it. The hashes come from Rust's signed
+  # channel manifest.
+  - name: rust
+    buildsystem: simple
+    build-commands:
+      - |
+        case "$(uname -m)" in
+          x86_64) TRIPLE=x86_64-unknown-linux-gnu ;;
+          aarch64) TRIPLE=aarch64-unknown-linux-gnu ;;
+          *) echo "limusic: unsupported architecture $(uname -m)" >&2; exit 1 ;;
+        esac
+        mkdir -p rust
+        tar -xf rust.tar.xz --strip-components=1 -C rust
+        cd rust
+        ./install.sh --prefix=/app --disable-ldconfig --components=rustc,cargo,rust-std-"$TRIPLE"
+        # Fail here, with a name, rather than at `cargo build` with a segfault.
+        rustc --version
+        cargo --version
+    sources:
+      - type: file
+        url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea
+        dest-filename: rust.tar.xz
+        only-arches:
+          - x86_64
+      - type: file
+        url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 480fe52727ce7372f0b2597c24e462bb3f25d1dc534a05c3e003cf7254e69153
+        dest-filename: rust.tar.xz
+        only-arches:
+          - aarch64
 
   # ----------------------------------------------------------------------------------------- app
   - name: limusic
