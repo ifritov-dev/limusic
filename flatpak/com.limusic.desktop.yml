@@ -113,6 +113,11 @@ modules:
   # Rust's signed channel manifest, and the app module deletes the toolchain again.
   - name: rust
     buildsystem: simple
+    build-options:
+      # flatpak-builder strips every ELF file a module installs, and a stripped rustc segfaults when
+      # asked for its own version ("rustc -vV" -> signal 11). The toolchain is deleted from /app once
+      # the app has linked, so there is nothing to gain from stripping it.
+      strip: false
     build-commands:
       - |
         case "$(uname -m)" in
@@ -124,6 +129,9 @@ modules:
         tar -xf rust.tar.xz --strip-components=1 -C rust
         cd rust
         ./install.sh --prefix=/app --disable-ldconfig --components=rustc,cargo,rust-std-"$TRIPLE"
+        # Fail here, with a name, rather than at `cargo build` with a segfault.
+        rustc --version
+        cargo --version
     sources:
       - type: file
         url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
