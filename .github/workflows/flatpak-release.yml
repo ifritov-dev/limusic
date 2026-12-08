@@ -132,9 +132,30 @@ jobs:
             echo "::warning::LASTFM_API_KEY / LASTFM_API_SECRET secrets not set, this Flatpak ships without Last.fm scrobbling"
           fi
 
+      # A first run on a network that blocks raw.githubusercontent.com has no player-cipher config at
+      # all, and every restricted track is skipped until the runtime refresh reaches one. Same step as
+      # linux-release.yml, and equally non-fatal: shipping the tracked empty table is the old
+      # behaviour, so a registry being unreachable must not fail a release.
+      - name: Bake in the player-cipher registry
+        shell: bash
+        run: |
+          FARADAY=https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json
+          ZEMER=https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json
+          tmp="$(mktemp)"
+          for url in "$FARADAY" "$ZEMER"; do
+            if curl -fsSL --max-time 30 "$url" -o "$tmp" \
+               && jq -e '(.players | objects | length) > 0' "$tmp" >/dev/null 2>&1; then
+              cp "$tmp" src-tauri/cipher_configs.json
+              echo "bundled $(jq '.players | length' "$tmp") player configs from $url"
+              exit 0
+            fi
+            echo "::warning::player-cipher registry unusable: $url"
+          done
+          echo "::warning::no player-cipher registry reachable, shipping the empty table; clients fetch it at runtime"
+
       # The runner's flatpak/ directory ends up in the source of the app module (the manifest uses a
-      # dir source), and src-tauri/lastfm.keys above has to be there before that copy happens. Both
-      # are why this does not build from a detached git source.
+      # dir source), so src-tauri/lastfm.keys and the cipher table above have to be written before
+      # this copy happens. That is why the build does not start from a detached git source.
       - name: Build the bundle
         run: scripts/flatpak.sh
 
