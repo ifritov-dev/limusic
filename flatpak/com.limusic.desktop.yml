@@ -42,10 +42,9 @@ build-options:
   build-args:
     - --share=network
   # flatpak-builder splits debug info out with eu-strip, and freedesktop-sdk 25.08 ships no elfutils,
-  # so the split fails with "Failed to execute child process eu-strip". Stripping the ELF files with
-  # binutils instead gives the same size without the extra debug extension.
+  # so the split fails with "Failed to execute child process eu-strip". Turning it off leaves the
+  # files alone, which is fine because the modules that care about size ask for `strip` themselves.
   no-debuginfo: true
-  strip: true
 
 finish-args:
   - --share=network
@@ -113,11 +112,6 @@ modules:
   # Rust's signed channel manifest, and the app module deletes the toolchain again.
   - name: rust
     buildsystem: simple
-    build-options:
-      # flatpak-builder strips every ELF file a module installs, and a stripped rustc segfaults when
-      # asked for its own version ("rustc -vV" -> signal 11). The toolchain is deleted from /app once
-      # the app has linked, so there is nothing to gain from stripping it.
-      strip: false
     build-commands:
       - |
         case "$(uname -m)" in
@@ -148,6 +142,8 @@ modules:
 
   # ------------------------------------------------------------------------ mpv and its missing deps
   - name: ffmpeg
+    build-options:
+      strip: true
     config-opts:
       - --enable-shared
       - --disable-static
@@ -162,6 +158,8 @@ modules:
         sha256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 
   - name: libass
+    build-options:
+      strip: true
     config-opts:
       - --disable-static
     sources:
@@ -174,6 +172,8 @@ modules:
   # libplacebo compile shaders at runtime.
   - name: libplacebo
     buildsystem: meson
+    build-options:
+      strip: true
     config-opts:
       # meson's default libdir in this SDK is /app/lib64, and pkg-config's search path is /app/lib:
       # without this, mpv's configure cannot find libplacebo at all.
@@ -186,6 +186,8 @@ modules:
 
   - name: libmpv
     buildsystem: meson
+    build-options:
+      strip: true
     config-opts:
       # Same as libplacebo: keep libmpv.so and mpv.pc in /app/lib, where both the pkg-config path and
       # the runtime's loader path look.
