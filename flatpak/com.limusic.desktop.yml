@@ -41,6 +41,11 @@ build-options:
   # build script all fail with connection errors.
   build-args:
     - --share=network
+  # flatpak-builder splits debug info out with eu-strip, and freedesktop-sdk 25.08 ships no elfutils,
+  # so the split fails with "Failed to execute child process eu-strip". Stripping the ELF files with
+  # binutils instead gives the same size without the extra debug extension.
+  no-debuginfo: true
+  strip: true
 
 finish-args:
   - --share=network
