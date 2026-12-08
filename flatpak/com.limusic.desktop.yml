@@ -35,7 +35,10 @@ runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
+  # The branch is freedesktop-sdk's (25.08), not the runtime's (51): GNOME 51 is built on 25.08, and
+  # the extension only publishes freedesktop-sdk branches. Without the branch flatpak-builder asks for
+  # rust-stable/51 and fails with "extension not installed".
+  - org.freedesktop.Sdk.Extension.rust-stable//25.08
 command: limusic
 
 build-options:
