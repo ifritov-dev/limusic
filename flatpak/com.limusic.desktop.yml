@@ -166,6 +166,10 @@ modules:
   # libplacebo compile shaders at runtime.
   - name: libplacebo
     buildsystem: meson
+    config-opts:
+      # meson's default libdir in this SDK is /app/lib64, and pkg-config's search path is /app/lib:
+      # without this, mpv's configure cannot find libplacebo at all.
+      - -Dlibdir=lib
     sources:
       - type: git
         url: https://github.com/haasn/libplacebo.git
@@ -175,6 +179,9 @@ modules:
   - name: libmpv
     buildsystem: meson
     config-opts:
+      # Same as libplacebo: keep libmpv.so and mpv.pc in /app/lib, where both the pkg-config path and
+      # the runtime's loader path look.
+      - -Dlibdir=lib
       - -Dlibmpv=true
       - -Dbuild-date=false
       - -Dalsa=disabled
