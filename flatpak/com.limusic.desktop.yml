@@ -34,11 +34,6 @@ app-id: com.limusic.desktop
 runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
-sdk-extensions:
-  # The branch is freedesktop-sdk's (25.08), not the runtime's (51): GNOME 51 is built on 25.08, and
-  # the extension only publishes freedesktop-sdk branches. Without the branch flatpak-builder asks for
-  # rust-stable/51 and fails with "extension not installed".
-  - org.freedesktop.Sdk.Extension.rust-stable//25.08
 command: limusic
 
 build-options:
@@ -101,6 +96,33 @@ modules:
         sha256: 196f4bd174ebcbd99786b33452f144cb2dc32ef4e7138ed44491e9d43d702d75
         dest-filename: pnpm.tgz
 
+  # Rust from the official static tarball rather than org.freedesktop.Sdk.Extension.rust-stable: that
+  # extension only publishes freedesktop-sdk branches (24.08, 25.08, 26.08) and flatpak-builder asks
+  # the remote for the SDK's own branch (51), so there is no way to name it here. The hashes come from
+  # Rust's signed channel manifest, and the app module deletes the toolchain again.
+  - name: rust
+    buildsystem: simple
+    build-commands:
+      - |
+        case "$(uname -m)" in
+          x86_64) TRIPLE=x86_64-unknown-linux-gnu ;;
+          aarch64) TRIPLE=aarch64-unknown-linux-gnu ;;
+          *) echo "limusic: unsupported architecture $(uname -m)" >&2; exit 1 ;;
+        esac
+        cd rust-1.100.1-"$TRIPLE"
+        ./install.sh --prefix=/app --disable-ldconfig --components=rustc,cargo,rust-std-"$TRIPLE"
+    sources:
+      - type: archive
+        url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea
+        only-arches:
+          - x86_64
+      - type: archive
+        url: https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 480fe52727ce7372f0b2597c24e462bb3f25d1dc534a05c3e003cf7254e69153
+        only-arches:
+          - aarch64
+
   # ------------------------------------------------------------------------ mpv and its missing deps
   - name: ffmpeg
     config-opts:
@@ -152,8 +174,6 @@ modules:
   - name: limusic
     buildsystem: simple
     build-options:
-      # The Rust toolchain lives in the SDK extension, not on the default PATH.
-      append-path: /usr/lib/sdk/rust-stable/bin
       env:
         # Writable, per build: /run/build/limusic is this module's build directory. Without these the
         # registry, git and store caches would go to a HOME the sandbox does not give us.
@@ -189,6 +209,8 @@ modules:
       # Build tools, headers, static libs and docs do not ship. This is done here rather than with
       # per-module `cleanup` lists so the order is obvious: nothing after this needs any of it.
       - rm -rf /app/bin/node /app/bin/npm /app/bin/npx /app/bin/corepack /app/bin/pnpm
+      - rm -rf /app/bin/cargo /app/bin/rustc /app/bin/rustdoc /app/bin/rustfmt /app/bin/clippy-driver
+      - rm -rf /app/bin/rust-gdb /app/bin/rust-gdbgui /app/bin/rust-lldb /app/lib/rustlib /app/share/doc/rust
       - rm -rf /app/include /app/lib/node_modules /app/lib/*.a /app/share/doc /app/share/man /app/share/systemtap
       - rm -f /app/CHANGELOG.md /app/LICENSE /app/README.md
     sources:

@@ -17,7 +17,6 @@ set -euo pipefail
 APP_ID="com.limusic.desktop"
 RUNTIME="org.gnome.Platform//51"
 SDK="org.gnome.Sdk//51"
-RUST_EXT="org.freedesktop.Sdk.Extension.rust-stable//25.08"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFEST="$ROOT/flatpak/$APP_ID.yml"
@@ -49,7 +48,7 @@ command -v flatpak-builder >/dev/null 2>&1 || die "flatpak-builder is not instal
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
 MISSING=()
-for ref in "$RUNTIME" "$SDK" "$RUST_EXT"; do
+for ref in "$RUNTIME" "$SDK"; do
   flatpak info --user "$ref" >/dev/null 2>&1 || MISSING+=("$ref")
 done
 if [ "${#MISSING[@]}" -gt 0 ]; then
