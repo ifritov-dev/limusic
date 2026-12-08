@@ -53,6 +53,9 @@ jobs:
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || { echo "::error::no tag to build for"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # The ref is a tag for a release but a branch (feat/flatpak) when this is being debugged, and
+          # a '/' is not a legal character in an artifact name.
+          echo "artifact=$(printf '%s' "$TAG" | tr '/' '-')" >> "$GITHUB_OUTPUT"
 
       # Pinned by SHA like every action in the other release workflows: this job runs unattended
       # against a public release and nothing here should be able to change under it.
@@ -173,7 +176,7 @@ jobs:
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: limusic-flatpak-dry-run-${{ steps.rel.outputs.tag }}
+          name: limusic-flatpak-dry-run-${{ steps.rel.outputs.artifact }}
           path: flatpak/build/*.flatpak
           if-no-files-found: error
           # Unreleased build on a public repository, same one-day rule as the AppImage artifact.
