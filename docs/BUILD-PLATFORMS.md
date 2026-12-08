@@ -71,8 +71,8 @@ scripts/flatpak.sh --install        # build, then install it and exit with `flat
 ```
 
 Linux only (flatpak-builder needs user namespaces, so it does not run on macOS). The first build
-installs the GNOME 51 runtime and SDK (~1.5 GB) and compiles ffmpeg, libplacebo and libmpv from
-source before it reaches the app, so budget 20 to 30 minutes. Later runs reuse
+installs the GNOME 51 runtime and SDK (~1.5 GB) and compiles rubberband, ffmpeg, libplacebo and
+libmpv from source before it reaches the app, so budget 20 to 30 minutes. Later runs reuse
 `flatpak/.flatpak-builder/`.
 
 - The manifest is `flatpak/com.limusic.desktop.yml` and it is the only description of the bundle:
@@ -86,6 +86,9 @@ source before it reaches the app, so budget 20 to 30 minutes. Later runs reuse
   would need `cargo-sources.json` and a vendored `node_modules` instead; nothing else does.
 - **No updater.** Tauri's updater can only rewrite an AppImage, so `can_self_update` reports false
   and the UI shows a download link. Install the next bundle with `flatpak install --reinstall`.
+- **The UI has to be embedded.** `cargo build --release` on its own produces a dev-mode binary that
+  tries to reach the Vite server at `localhost:5183`, which inside a Flatpak is a blank window. The
+  manifest passes `--features tauri/custom-protocol` so `tauri-build` embeds `ui/build` instead.
 - Formatting and tests inside the sandbox are not run; the workflow builds and checks the bundle,
   and `cargo test` stays a local command.
 

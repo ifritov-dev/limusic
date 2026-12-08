@@ -6,7 +6,8 @@
 #
 # RUNTIME CHOICE. org.gnome.Platform is the only mainstream runtime that ships webkit2gtk-4.1 and
 # GTK 3, which is what Tauri's Linux webview links against. The cost is that it carries no libmpv, so
-# everything the player needs is built here from source: ffmpeg, libass, libplacebo, libmpv. The
+# everything the player needs is built here from source: ffmpeg, libass, libplacebo, libmpv, and
+# rubberband for pitch and tempo. The
 # runtime's own ffmpeg is not reused on purpose: freedesktop-sdk builds it with
 # `--disable-decoder="h264,hevc,vc1,vvc"`, so music videos would decode to nothing.
 #
@@ -62,14 +63,14 @@ finish-args:
   # Tray icon (StatusNotifierItem) and "now playing" notifications.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.Notifications
-  # No --env=LD_LIBRARY_PATH here on purpose: the sandbox already puts /app/lib on the loader path
-  # (the workflow's ldd check resolves every DT_NEEDED without it), and overriding the variable would
-  # throw away the paths the runtime adds for its codec extensions.
   # Ask the desktop to hold off automatic suspend while music plays.
   - --talk-name=org.gnome.SessionManager
   - --talk-name=org.freedesktop.PowerManagement.Inhibit
-  # discord-rich-presence scans IPC slots 0–9 in the runtime directory and the Discord/Vesktop
-  # Flatpak directories. Share just the sockets, with no access to the rest of those directories.
+  # Discord Rich Presence connects over a socket named discord-ipc-<n> in XDG_RUNTIME_DIR, and
+  # discord-rich-presence walks slots 0 to 9. Three locations have to be granted because Discord may
+  # be native (xdg-run/), a Flatpak reaching its own runtime through the portal (xdg-run/app/<id>/),
+  # or a Flatpak whose runtime sits under the host's .flatpak/<id>/. Only the sockets are shared, and
+  # read-only: the rest of those directories stays out of the sandbox.
   - --filesystem=xdg-run/discord-ipc-0:ro
   - --filesystem=xdg-run/discord-ipc-1:ro
   - --filesystem=xdg-run/discord-ipc-2:ro
@@ -126,7 +127,7 @@ finish-args:
 modules:
   # ---------------------------------------------------------------- build tools (removed at the end)
   # nodejs.org's tarball rather than an SDK component: freedesktop-sdk ships no node at all, and the
-  # frontend needs a specific major. The app module deletes it again, see "build tools do not ship".
+  # frontend needs a specific major. The app module deletes it again, see the cleanup at the end of the app module.
   # Unpacked by hand rather than with `type: archive`, so the layout does not depend on how
   # flatpak-builder decides to extract a tarball with one top level directory: --strip-components=1
   # puts bin/, lib/ and share/ straight into /app either way.
@@ -169,6 +170,9 @@ modules:
   - name: rubberband
     buildsystem: meson
     config-opts:
+      # libdir=lib for the same reason as libplacebo below: /app/lib is what pkg-config and the loader
+      # both look at. auto_features=disabled keeps fftw, vamp and the LADSPA plugin out of the bundle;
+      # the filters only use the built-in resampler.
       - -Dlibdir=lib
       - -Ddefault_library=shared
       - -Dauto_features=disabled
@@ -182,6 +186,8 @@ modules:
       strip: true
     config-opts:
       - --enable-shared
+      # rubberband is GPL-2.0-or-later, so ffmpeg refuses it without --enable-gpl. Nothing GPL-only is
+      # pulled in beyond the filter itself, and the app is GPL-3.0-or-later.
       - --enable-gpl
       - --enable-librubberband
       - --disable-static
@@ -233,7 +239,12 @@ modules:
       - -Dlibmpv=true
       - -Drubberband=enabled
       - -Dbuild-date=false
+      # Pulseaudio through the sandbox's socket; ALSA has nothing to talk to inside a Flatpak.
       - -Dalsa=disabled
+      # mpv's ytdl hook is a Lua script, so without Lua there is no `ytdl` property at all. The player
+      # already tolerates that (crates/player/src/lib.rs, new_mpv), and the hook is useless here
+      # because every stream comes from the app's own resolve step, not from a URL mpv could hand to
+      # yt-dlp. Nothing else in mpv needs Lua.
       - -Dlua=disabled
       - -Dmanpage-build=disabled
     sources:
@@ -333,6 +344,8 @@ modules:
         install -Dm644 metainfo.xml /app/share/metainfo/com.limusic.desktop.metainfo.xml
       # Build tools, headers, static libs and docs do not ship. This is done here rather than with
       # per-module `cleanup` lists so the order is obvious: nothing after this needs any of it.
+      # /app/bin/mpv itself stays: it is small, it is handy when a user reports a playback bug, and
+      # .github/workflows/flatpak-release.yml runs it to prove both pitch/tempo filters exist.
       - rm -rf /app/bin/node /app/bin/npm /app/bin/npx /app/bin/corepack /app/bin/pnpm
       - rm -rf /app/bin/cargo /app/bin/rustc /app/bin/rustdoc /app/bin/rustfmt /app/bin/clippy-driver
       - rm -rf /app/bin/rust-gdb /app/bin/rust-gdbgui /app/bin/rust-lldb /app/lib/rustlib /app/share/doc/rust

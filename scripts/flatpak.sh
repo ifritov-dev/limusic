@@ -9,9 +9,9 @@
 # runtime it needs, picks the build and state directories, and turns the result into a bundle.
 # .github/workflows/flatpak-release.yml runs exactly this script for a release.
 #
-# The first run compiles ffmpeg, libplacebo and libmpv from source before it gets to the app, so it
-# takes 20 to 30 minutes on a laptop. Later runs reuse flatpak-builder's state directory and only
-# rebuild what changed (the app module always does, because its source is the working tree).
+# The first run compiles rubberband, ffmpeg, libplacebo and libmpv from source before it gets to the
+# app, so it takes 20 to 30 minutes on a laptop. Later runs reuse flatpak-builder's state directory
+# and only rebuild what changed (the app module always does, because its source is the working tree).
 set -euo pipefail
 
 APP_ID="com.limusic.desktop"

@@ -141,7 +141,7 @@ jobs:
       # The bundle installing proves nothing about whether the app can start: a libmpv built against
       # the wrong ffmpeg, or a missed runtime dependency, only shows up when the loader runs. These
       # checks run the real sandbox.
-      - name: Check the bundle installs and resolves every library
+      - name: Check the bundle installs, links and runs mpv
         run: |
           set -euo pipefail
           APP=flatpak/.build/files
@@ -171,8 +171,9 @@ jobs:
           fi
           echo "every DT_NEEDED resolves inside the sandbox"
 
-          # Exercise both filters: mpv's native filter handles pitch/tempo, and the lavfi filter
-          # handles pitch/tempo when Limusic adds reverb.
+          # Exercise both filters: mpv's native rubberband filter handles pitch and tempo, and the
+          # lavfi one is what the reverb graph adds on top. A libmpv built without librubberband does
+          # not fail: the filter is simply absent, and the pitch/tempo controls silently do nothing.
           flatpak run --command=sh "$APP_ID" -ec '
             mpv --no-config --ao=null --vo=null --speed=1.25 \
               --af=rubberband=window=short:formant=shifted:pitch-scale=1.2 av://lavfi:sine=d=1
