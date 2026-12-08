@@ -62,6 +62,63 @@ finish-args:
   # Tray icon (StatusNotifierItem) and "now playing" notifications.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.Notifications
+  # The libraries built below live in /app/lib, outside the runtime's default search path.
+  - --env=LD_LIBRARY_PATH=/app/lib
+  # Ask the desktop to hold off automatic suspend while music plays.
+  - --talk-name=org.gnome.SessionManager
+  - --talk-name=org.freedesktop.PowerManagement.Inhibit
+  # discord-rich-presence scans IPC slots 0–9 in the runtime directory and the Discord/Vesktop
+  # Flatpak directories. Share just the sockets, with no access to the rest of those directories.
+  - --filesystem=xdg-run/discord-ipc-0:ro
+  - --filesystem=xdg-run/discord-ipc-1:ro
+  - --filesystem=xdg-run/discord-ipc-2:ro
+  - --filesystem=xdg-run/discord-ipc-3:ro
+  - --filesystem=xdg-run/discord-ipc-4:ro
+  - --filesystem=xdg-run/discord-ipc-5:ro
+  - --filesystem=xdg-run/discord-ipc-6:ro
+  - --filesystem=xdg-run/discord-ipc-7:ro
+  - --filesystem=xdg-run/discord-ipc-8:ro
+  - --filesystem=xdg-run/discord-ipc-9:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-0:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-1:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-2:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-3:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-4:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-5:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-6:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-7:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-8:ro
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-9:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-0:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-1:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-2:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-3:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-4:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-5:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-6:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-7:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-8:ro
+  - --filesystem=xdg-run/app/dev.vencord.Vesktop/discord-ipc-9:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-0:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-1:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-2:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-3:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-4:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-5:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-6:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-7:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-8:ro
+  - --filesystem=xdg-run/.flatpak/com.discordapp.Discord/xdg-run/discord-ipc-9:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-0:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-1:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-2:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-3:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-4:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-5:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-6:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-7:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-8:ro
+  - --filesystem=xdg-run/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-9:ro
   # GTK reads the desktop's button layout, cursor and fonts through these.
   - --filesystem=xdg-config/gtk-3.0:ro
 
@@ -107,11 +164,25 @@ modules:
         dest-filename: pnpm.tgz
 
   # ------------------------------------------------------------------------ mpv and its missing deps
+  # mpv uses Rubber Band for pitch and tempo. The reverb graph also uses its FFmpeg filter.
+  - name: rubberband
+    buildsystem: meson
+    config-opts:
+      - -Dlibdir=lib
+      - -Ddefault_library=shared
+      - -Dauto_features=disabled
+    sources:
+      - type: archive
+        url: https://breakfastquay.com/files/releases/rubberband-4.0.0.tar.bz2
+        sha256: af050313ee63bc18b35b2e064e5dce05b276aaf6d1aa2b8a82ced1fe2f8028e9
+
   - name: ffmpeg
     build-options:
       strip: true
     config-opts:
       - --enable-shared
+      - --enable-gpl
+      - --enable-librubberband
       - --disable-static
       - --disable-doc
       - --disable-programs
@@ -159,6 +230,7 @@ modules:
       # the runtime's loader path look.
       - -Dlibdir=lib
       - -Dlibmpv=true
+      - -Drubberband=enabled
       - -Dbuild-date=false
       - -Dalsa=disabled
       - -Dlua=disabled
@@ -241,8 +313,9 @@ modules:
       - cd ui && pnpm install --frozen-lockfile
       - cd ui && pnpm build
       # No tauri CLI: `cargo tauri build` only wraps this with the bundlers, and a Flatpak does its
-      # own bundling. tauri-build's generate_context! is what makes the binary self contained.
-      - cargo build --release --locked --bin limusic-app
+      # own bundling. Enable the production protocol explicitly so Tauri embeds ui/build and
+      # opens it instead of connecting to the dev server at localhost:5183.
+      - cargo build --release --locked -p limusic-app --bin limusic-app --features tauri/custom-protocol
       - install -Dm755 target/release/limusic-app /app/bin/limusic
       - install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.limusic.desktop.png
       - install -Dm644 src-tauri/icons/64x64.png /app/share/icons/hicolor/64x64/apps/com.limusic.desktop.png

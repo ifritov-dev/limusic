@@ -210,7 +210,9 @@ mod imp {
         // hard error, which both keeps the service alive for a watcher that starts later and is
         // how `AVAILABLE` learns the truth (spawn calls it before returning `Ok`).
         tauri::async_runtime::spawn(async move {
-            match tray.assume_sni_available(true).spawn().await {
+            // Flatpak cannot own ksni's generated org.kde.StatusNotifierItem-PID-ID name.
+            let sandboxed = std::env::var_os("FLATPAK_ID").is_some();
+            match tray.assume_sni_available(true).disable_dbus_name(sandboxed).spawn().await {
                 Ok(handle) => {
                     let _ = HANDLE.set(handle);
                 }
