@@ -40,7 +40,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    # Measured on the standard 4-core runner: 22 minutes warm, ~20 of them `cargo build --release` for
+    # the whole workspace. The C libraries are cached, `target/` cannot be (flatpak-builder compiles in
+    # a throwaway sandbox directory), so the cores are the only lever. Needs larger runners on the
+    # plan; drop back to ubuntu-24.04 if this ref ever fails to start.
+    runs-on: ubuntu-24.04-8-core
     # ffmpeg, libplacebo, libmpv and the Rust app (deno_core downloads V8) from scratch. One hour is
     # the tail on a slow runner, not the expectation.
     timeout-minutes: 120
