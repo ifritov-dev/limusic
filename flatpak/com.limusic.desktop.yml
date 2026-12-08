@@ -62,8 +62,9 @@ finish-args:
   # Tray icon (StatusNotifierItem) and "now playing" notifications.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.Notifications
-  # The libraries built below live in /app/lib, outside the runtime's default search path.
-  - --env=LD_LIBRARY_PATH=/app/lib
+  # No --env=LD_LIBRARY_PATH here on purpose: the sandbox already puts /app/lib on the loader path
+  # (the workflow's ldd check resolves every DT_NEEDED without it), and overriding the variable would
+  # throw away the paths the runtime adds for its codec extensions.
   # Ask the desktop to hold off automatic suspend while music plays.
   - --talk-name=org.gnome.SessionManager
   - --talk-name=org.freedesktop.PowerManagement.Inhibit
