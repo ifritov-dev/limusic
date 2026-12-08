@@ -302,7 +302,11 @@ fn new_mpv(cache_dir: &str) -> Result<Mpv, Error> {
     // the real failure. A stream that 403s went "Stream ends prematurely" -> ytdl_hook ->
     // "youtube-dl failed: not found" -> "Failed to recognize file format", so the user was told
     // their audio format was wrong when the download had been refused (issue #292).
-    mpv.set_property("ytdl", "no")?;
+    // A libmpv built without Lua has no ytdl hook or option to disable.
+    match mpv.set_property("ytdl", "no") {
+        Ok(()) | Err(libmpv2::Error::Raw(libmpv2::mpv_error::PropertyNotFound)) => {}
+        Err(e) => return Err(e.into()),
+    }
     // What the system mixer calls the stream. mpv's own names are "mpv" and `<media title> - mpv`,
     // and the media title of a proxied stream is the last segment of its loopback URL, so KDE's
     // mixer listed "e09087d13ce71f6d - mpv" (issue #409).

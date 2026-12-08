@@ -170,6 +170,15 @@ jobs:
             exit 1
           fi
           echo "every DT_NEEDED resolves inside the sandbox"
+
+          # Exercise both filters: mpv's native filter handles pitch/tempo, and the lavfi filter
+          # handles pitch/tempo when Limusic adds reverb.
+          flatpak run --command=sh "$APP_ID" -ec '
+            mpv --no-config --ao=null --vo=null --speed=1.25 \
+              --af=rubberband=window=short:formant=shifted:pitch-scale=1.2 av://lavfi:sine=d=1
+            mpv --no-config --ao=null --vo=null \
+              --af="lavfi=[rubberband=tempo=1.25:pitch=1.2:window=537919488]" av://lavfi:sine=d=1
+          '
           du -sh "$APP" "$BUNDLE"
 
       - name: Dry run, keep the bundle as an artifact
