@@ -163,6 +163,18 @@ modules:
       - -Dalsa=disabled
       - -Dlua=disabled
       - -Dmanpage-build=disabled
+    post-install:
+      # mpv installs libmpv.so.2.6.0 and no symlinks at all, so cargo's `-lmpv` cannot find anything to
+      # link against and the loader would have no libmpv.so.2 at runtime either. Derive both names from
+      # whatever version meson produced instead of hardcoding 2.6.0.
+      - |
+        cd /app/lib
+        so="$(ls libmpv.so.*.*.* | head -1)"
+        [ -n "$so" ] || { echo "limusic: no libmpv.so in /app/lib" >&2; exit 1; }
+        api="$(printf '%s' "$so" | cut -d. -f3)"
+        ln -sfn "$so" "libmpv.so.$api"
+        ln -sfn "libmpv.so.$api" libmpv.so
+        ls -l libmpv.so*
     sources:
       - type: archive
         url: https://github.com/mpv-player/mpv/archive/v0.42.0.tar.gz
