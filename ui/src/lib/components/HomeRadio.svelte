@@ -67,8 +67,28 @@
 		api.onWaveBands((bands) => {
 			if (!dead) applyBands(bands);
 		}).then((fn) => (dead ? fn() : (unlisten = fn)));
+		// A window that sat in the background can lose pushes, and then the row looks frozen
+		// until a track change. One read a second, plus one the moment the window is back in
+		// front, catches up without a per-frame IPC call.
+		const pull = () => {
+			if (dead || document.hidden) return;
+			api.getWaveBands()
+				.then((bands) => {
+					if (!dead) applyBands(bands);
+				})
+				.catch(() => {});
+		};
+		const timer = setInterval(pull, 1000);
+		const onVisible = () => {
+			if (!document.hidden) pull();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		window.addEventListener('focus', onVisible);
 		return () => {
 			dead = true;
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', onVisible);
+			window.removeEventListener('focus', onVisible);
 			unlisten?.();
 		};
 	});

@@ -6,7 +6,15 @@
 use std::time::Duration;
 
 use player::Analyzer;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::state::AppState;
+
+/// The current bands, for a window that missed pushes while it was throttled in the background.
+#[tauri::command]
+pub fn get_wave_bands(state: State<'_, std::sync::Arc<AppState>>) -> Vec<f32> {
+    state.analyzer.bands().to_vec()
+}
 
 pub fn spawn(app: AppHandle, analyzer: Analyzer) {
     tauri::async_runtime::spawn(async move {

@@ -1611,6 +1611,7 @@ pub fn run() {
             commands::start_matugen_watcher,
             commands::stop_matugen_watcher,
             commands::get_settings,
+            wave::get_wave_bands,
             commands::set_setting,
             commands::get_global_hotkeys,
             commands::global_hotkeys_on_wayland,

@@ -440,6 +440,8 @@ export const togglePause = () => invoke<void>('toggle_pause');
 /** Real FFT bands for Home's wave bars, pushed while they change rather than polled. */
 export const onWaveBands = (cb: (bands: number[]) => void): Promise<UnlistenFn> =>
 	listen<number[]>('wave-bands', (e) => cb(e.payload));
+/** One read of the current bands: the push stream can miss frames while the window is hidden. */
+export const getWaveBands = () => invoke<number[]>('get_wave_bands');
 export const seek = (position: number) => invoke<void>('seek', { position });
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });

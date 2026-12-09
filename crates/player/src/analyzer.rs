@@ -10,7 +10,7 @@
 //! second), which is why this is the only real-time analysis in the app.
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -57,6 +57,9 @@ pub fn spawn(decks: Arc<Decks>, cache_dir: &str) -> Analyzer {
 fn supervise(decks: Arc<Decks>, dir: PathBuf, bands: Arc<Mutex<[f32; BANDS]>>) {
     let mut worker: Option<Worker> = None;
     let mut failed: Option<String> = None;
+    let mut last_frames = 0usize;
+    let mut last_data = std::time::Instant::now();
+    let mut last_trace = std::time::Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(120));
         let mpv = decks.active_mpv();
@@ -71,6 +74,8 @@ fn supervise(decks: Arc<Decks>, dir: PathBuf, bands: Arc<Mutex<[f32; BANDS]>>) {
         };
         let reuse = worker.as_ref().is_some_and(|w| w.path == path);
         if !reuse {
+            last_frames = 0;
+            last_data = std::time::Instant::now();
             worker = Worker::start(&dir, &path, pos, paused, bands.clone());
             if worker.is_none() && failed.as_deref() != Some(path.as_str()) {
                 tracing::warn!(path = %path, "wave analyzer could not start");
@@ -79,9 +84,34 @@ fn supervise(decks: Arc<Decks>, dir: PathBuf, bands: Arc<Mutex<[f32; BANDS]>>) {
             continue;
         }
         if let Some(w) = &worker {
-            w.set_pause(paused);
-            if (w.position() - pos).abs() > 1.5 {
+            let drift = w.position() - pos;
+            // The decoder runs faster than real time and the FIFO never pushes back, so hold it
+            // while it is ahead; the deadband keeps it from flapping around the deck's position.
+            w.set_pause(paused || (drift > 1.0 && drift < 3.0));
+            if drift < -1.5 || drift > 3.0 {
                 w.seek(pos);
+            }
+            // A stalled decode (a throttled second stream, an expired URL) stops the FIFO without
+            // an error, which would freeze the bars until the track changes. Drop it and the next
+            // pass opens a fresh one at the deck's position.
+            let frames = w.frames.load(Ordering::Relaxed);
+            if frames != last_frames {
+                last_frames = frames;
+                last_data = std::time::Instant::now();
+            } else if last_data.elapsed() > Duration::from_secs(2) {
+                tracing::warn!(path = %path, "wave analyzer stalled, restarting");
+                worker = None;
+                continue;
+            }
+            if last_trace.elapsed() > Duration::from_secs(2) {
+                last_trace = std::time::Instant::now();
+                tracing::debug!(
+                    deck_pos = pos,
+                    worker_pos = w.position(),
+                    frames = w.frames.load(Ordering::Relaxed),
+                    peak = bands.lock().unwrap().iter().fold(0.0f32, |m, v| m.max(*v)),
+                    "wave analyzer"
+                );
             }
         }
     }
@@ -92,6 +122,7 @@ struct Worker {
     mpv: Arc<Mpv>,
     stop: Arc<AtomicBool>,
     fifo: PathBuf,
+    frames: Arc<AtomicUsize>,
     reader: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -130,11 +161,13 @@ impl Worker {
             let _ = mpv.set_property("audio-format", "float");
         }
         let stop = Arc::new(AtomicBool::new(false));
+        let frames = Arc::new(AtomicUsize::new(0));
         let reader = {
-            let (fifo, stop, bands) = (fifo.clone(), stop.clone(), bands.clone());
+            let (fifo, stop, bands, count) =
+                (fifo.clone(), stop.clone(), bands.clone(), frames.clone());
             std::thread::Builder::new()
                 .name("wave-reader".into())
-                .spawn(move || read_pcm(&fifo, &stop, &bands))
+                .spawn(move || read_pcm(&fifo, &stop, &bands, &count))
                 .ok()
         };
         let args = crate::loadfile_args(
@@ -149,7 +182,7 @@ impl Worker {
             let _ = std::fs::remove_file(&fifo);
             return None;
         }
-        Some(Self { path: path.to_owned(), mpv: Arc::new(mpv), stop, fifo, reader })
+        Some(Self { path: path.to_owned(), mpv: Arc::new(mpv), stop, fifo, frames, reader })
     }
 
     fn position(&self) -> f64 {
@@ -185,7 +218,12 @@ fn mkfifo(path: &Path) -> bool {
 }
 
 /// Read the decoder's raw f32 mono PCM and keep the band array current.
-fn read_pcm(fifo: &Path, stop: &AtomicBool, bands: &Mutex<[f32; BANDS]>) {
+fn read_pcm(
+    fifo: &Path,
+    stop: &AtomicBool,
+    bands: &Mutex<[f32; BANDS]>,
+    frames: &AtomicUsize,
+) {
     let Some(c) = CString::new(fifo.to_string_lossy().as_bytes()).ok() else {
         return;
     };
@@ -215,6 +253,7 @@ fn read_pcm(fifo: &Path, stop: &AtomicBool, bands: &Mutex<[f32; BANDS]>) {
                     ])
                 });
                 pending.drain(..frame);
+                frames.fetch_add(1, Ordering::Relaxed);
                 let next = analyze(&samples);
                 let mut current = bands.lock().unwrap();
                 for (band, fresh) in current.iter_mut().zip(next) {
