@@ -915,11 +915,21 @@ pub async fn get_playback(state: St<'_>) -> Result<serde_json::Value, String> {
     Ok(state.playback_snapshot().await)
 }
 
-/// Current output level in dBFS, for Home's Your Wave bars. Read-only and cheap: the card polls it
-/// only while its wave plays, so nothing here runs during ordinary listening.
+/// What the audible deck is outputting, for Home's Your Wave bars: level plus the spectral
+/// centroid and spread. Read-only and cheap: the card polls it only while its wave plays, so
+/// nothing here runs during ordinary listening.
+#[derive(serde::Serialize)]
+pub struct AudioSpectrum {
+    level: f64,
+    centroid: f64,
+    spread: f64,
+    flatness: f64,
+}
+
 #[tauri::command]
-pub fn get_audio_level(state: St<'_>) -> Option<f64> {
-    state.player.level()
+pub fn get_audio_spectrum(state: St<'_>) -> Option<AudioSpectrum> {
+    let (level, centroid, spread, flatness) = state.player.spectrum()?;
+    Some(AudioSpectrum { level, centroid, spread, flatness })
 }
 
 // --- mini player (mini.rs) ------------------------------------------------------------------

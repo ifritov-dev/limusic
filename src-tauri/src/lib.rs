@@ -1601,7 +1601,7 @@ pub fn run() {
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
-            commands::get_audio_level,
+            commands::get_audio_spectrum,
             commands::video_stream,
             commands::forget_video_stream,
             commands::native_video_rect,

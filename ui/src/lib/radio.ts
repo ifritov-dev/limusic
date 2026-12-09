@@ -75,10 +75,33 @@ export function levelToUnit(db: number | null | undefined): number {
  * snare reads as a hit even though the absolute level barely moves.
  */
 export function waveDrive(unit: number, baseline: number): number {
-	return Math.min(1, Math.max(0.02, 0.18 + unit * 0.82 + (unit - baseline) * 2.5));
+	return Math.min(1, Math.max(0.02, 0.15 + unit * 0.85 + (unit - baseline) * 3.2));
 }
 
 /** Meter smoothing: move `attack` of the way up, `release` of the way down, per sample. */
 export function followLevel(prev: number, next: number, attack: number, release: number): number {
 	return prev + (next - prev) * (next > prev ? attack : release);
+}
+
+const BAR_LOW_HZ = 40;
+const BAR_HIGH_HZ = 12_000;
+const BAR_OCTAVES = Math.log2(BAR_HIGH_HZ / BAR_LOW_HZ);
+
+/**
+ * How strongly bar `index` of `count` is lit by the real spectral centroid and spread: 1 at the
+ * centroid, falling off a Gaussian on the same log-frequency axis the bars are laid out on. This
+ * is what turns the two measured moments into a left-to-right shape instead of one flat level.
+ */
+export function spectralShape(
+	index: number,
+	count: number,
+	centroid: number,
+	spread: number
+): number {
+	if (count < 2 || !(centroid > 0) || !Number.isFinite(centroid)) return 0.5;
+	const at = Math.log2(BAR_LOW_HZ) + (index / (count - 1)) * BAR_OCTAVES;
+	const mu = Math.log2(Math.min(BAR_HIGH_HZ, Math.max(BAR_LOW_HZ, centroid)));
+	const sigma = Math.min(1.2, Math.max(0.35, spread / centroid));
+	const z = (at - mu) / sigma;
+	return Math.exp(-0.5 * z * z);
 }

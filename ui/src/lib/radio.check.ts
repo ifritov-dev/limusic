@@ -10,6 +10,7 @@ import {
 	followLevel,
 	isRadioWave,
 	levelToUnit,
+	spectralShape,
 	waveDrive,
 	seedsFrom
 } from './radio.ts';
@@ -78,5 +79,11 @@ const steady = waveDrive(0.8, 0.8);
 ok(waveDrive(0.95, 0.8) > steady, 'a hit above the baseline lifts');
 ok(waveDrive(0.6, 0.8) < steady, 'a dip falls further');
 ok(waveDrive(1, 1) <= 1 && waveDrive(0, 0) >= 0.02, 'the drive is bounded');
+
+// The real spectrum leans the row: a dark mix lights the bass end, a bright one the treble end.
+ok(spectralShape(10, 64, 100, 60) > spectralShape(50, 64, 100, 60), 'bass leans left');
+ok(spectralShape(53, 64, 5000, 1500) > spectralShape(10, 64, 5000, 1500), 'treble leans right');
+ok(spectralShape(32, 64, 1000, 600) > spectralShape(0, 64, 1000, 600), 'the middle peaks mid-row');
+ok(spectralShape(0, 64, Number.NaN, 100) === 0.5, 'no centroid, no lean');
 
 console.log('ok');

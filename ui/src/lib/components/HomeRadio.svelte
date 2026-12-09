@@ -23,6 +23,7 @@
 		isRadioWave,
 		levelToUnit,
 		seedsFrom,
+		spectralShape,
 		waveDrive
 	} from '$lib/radio';
 	import { t } from '$lib/i18n.svelte';
@@ -51,7 +52,9 @@
 	let levels = $state<number[]>(BARS.map(() => 0));
 	/** Slow average of the real level, so beats stand out against it. */
 	let baseline = 0;
-	const barHeight = (percent: number, level: number) => (playing ? 8 + (percent / 100) * level * 86 : 6);
+	const barHeight = (level: number) => (playing ? 8 + level * 84 : 6);
+	/** Bands the song is not actually playing fade out instead of sitting there as stubs. */
+	const barOpacity = (level: number) => (playing ? Math.min(1, Math.max(0, (level - 0.1) * 3.5)) : 1);
 
 	// Polls the audio tap only while this card's wave is what is playing, so ordinary listening
 	// pays nothing. The command reads one mpv property; it never touches the audio itself.
@@ -63,17 +66,19 @@
 		}
 		let cancelled = false;
 		const poll = async () => {
-			const db = await api.getAudioLevel().catch(() => null);
-			if (cancelled || db == null) return;
-			const unit = levelToUnit(db);
-			baseline += (unit - baseline) * 0.035;
-			const target = waveDrive(unit, baseline);
-			// Every bar follows the same real level, but at its own speed: fast attack, slow
-			// release, with the coefficients spread across the row. That is what makes one number
-			// read as a moving spectrum instead of a single block breathing.
+			const heard = await api.getAudioSpectrum().catch(() => null);
+			if (cancelled || !heard) return;
+			const unit = levelToUnit(heard.level);
+			baseline += (unit - baseline) * 0.05;
+			const drive = waveDrive(unit, baseline);
+			// The bars' own layout is the frequency axis: the real centroid and spread decide which
+			// end of the row is lit, and the fixed profile keeps a little texture across it.
 			levels = levels.map((value, i) => {
-				const attack = 0.35 + ((i * 17) % 40) / 100;
-				const release = 0.05 + ((i * 29) % 15) / 100;
+				const shape = 0.12 + 0.88 * spectralShape(i, levels.length, heard.centroid, heard.spread);
+				const profile = 0.6 + BARS[i] / 220;
+				const target = Math.min(1, Math.pow(drive, 0.75) * shape * profile);
+				const attack = 0.5 + ((i * 17) % 40) / 100;
+				const release = 0.06 + ((i * 29) % 12) / 100;
 				return followLevel(value, target, attack, release);
 			});
 		};
@@ -221,7 +226,7 @@
 				aria-hidden="true"
 			>
 				<div class="wave-fade flex h-full w-full items-center justify-between">
-					{#each BARS as percent, i (i)}
+					{#each BARS as _, i (i)}
 						<!-- Percentages on both ends of the transition (and a floor while playing), so
 						     pause and resume interpolate instead of snapping, and silence still shows
 						     a bar rather than a gap. -->
@@ -229,7 +234,7 @@
 							class="wave-bar w-[5px] shrink-0 rounded-full {playing
 								? 'bg-primary/60'
 								: 'bg-foreground/15'}"
-							style="height:{barHeight(percent, levels[i])}%;"
+							style="height:{barHeight(levels[i])}%;opacity:{barOpacity(levels[i])};"
 						></span>
 					{/each}
 				</div>
@@ -273,6 +278,7 @@
 	.wave-bar {
 		transition:
 			height 120ms linear,
+			opacity 160ms ease,
 			background-color 300ms ease;
 	}
 

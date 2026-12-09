@@ -312,7 +312,7 @@ fn new_mpv(cache_dir: &str) -> Result<Mpv, Error> {
     // The Home visualizer's tap, from the very first deck: a track whose loudness gain is unknown
     // never touches the effect controls, and without this it would play with no chain and report
     // no level. `apply_filters` rebuilds the chain with the same tap at the end.
-    mpv.command("af", &["set", &quoted(LEVEL_TAP)])?;
+    mpv.command("af", &["set", &quoted(&level_tap())])?;
     // mpv's native Matroska demuxer floors WebM DiscardPadding nanoseconds to Opus samples. For
     // values one nanosecond below a sample boundary (YouTube emits 6,833,333 ns), that leaves one
     // unwanted sample at EOF and an audible pop between otherwise-continuous tracks. FFmpeg's
@@ -898,16 +898,23 @@ impl Player {
     }
 
     /// What the audible deck is actually outputting right now, in dBFS: the RMS of the last
-    /// window from the [`LEVEL_TAP`] on the audio chain. `None` before the tap has a frame, or
-    /// when the property cannot be read. RPM of the visualizer, not audio state.
+    /// window from the tap on the audio chain. `None` before the tap has a frame, or when the
+    /// property cannot be read. RPM of the visualizer, not audio state.
     pub fn level(&self) -> Option<f64> {
-        // Metadata sub-properties arrive as strings, so libmpv2's f64 read fails on them; parse
-        // the one number here. `-inf` (silence before the first window) parses to None.
-        let raw = self
-            .mpv()
-            .get_property::<String>("af-metadata/wave/lavfi.astats.Overall.RMS_level")
-            .ok()?;
-        raw.trim().parse::<f64>().ok().filter(|db| db.is_finite())
+        read_metadata(self.mpv(), "af-metadata/wave/lavfi.astats.Overall.RMS_level")
+    }
+
+    /// (level dBFS, spectral centroid Hz, spectral spread Hz, flatness) of the audible deck, all
+    /// from the same tap. `None` until every one has a value, so a partial window never animates.
+    pub fn spectrum(&self) -> Option<(f64, f64, f64, f64)> {
+        let mpv = self.mpv();
+        let centroid = read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.centroid")?;
+        Some((
+            self.level()?,
+            centroid,
+            read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.spread")?,
+            read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.flatness")?,
+        ))
     }
 
     pub fn play(&self) -> Result<(), Error> {
@@ -1215,7 +1222,7 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
     if !chain.is_empty() {
         chain.push(',');
     }
-    chain.push_str(LEVEL_TAP);
+    chain.push_str(&level_tap());
     set_filter_chain(mpv, &chain).map_err(|e| {
         if af.reverb.enabled {
             Error::Reverb(e.to_string())
@@ -1381,9 +1388,21 @@ std::thread_local! {
     static FILTER_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The audio tap behind the Home visualizer: `astats` over 50 ms windows, labelled `wave` so
-/// [`Player::level`] can read it from `af-metadata`. Pass-through; it never changes the sound.
-const LEVEL_TAP: &str = "@wave:lavfi=graph=%37%astats=metadata=1:reset=1:length=0.05";
+/// The audio tap behind the Home visualizer: `astats` for the real output level and
+/// `aspectralstats` for the spectral moments (centroid, spread), labelled `wave` so
+/// [`Player::spectrum`] can read them from `af-metadata`. Pass-through; it never changes the sound.
+fn level_tap() -> String {
+    let graph = "astats=metadata=1:reset=1:length=0.05,\
+                 aspectralstats=measure=centroid+spread+flatness:win_size=2048:win_func=hann";
+    format!("@wave:lavfi=graph=%{}%{graph}", graph.len())
+}
+
+/// One numeric `af-metadata` sub-property. mpv serves these as strings, so libmpv2's numeric
+/// read fails; parse here. `-inf` (silence before the first window) parses to None.
+fn read_metadata(mpv: &Mpv, key: &str) -> Option<f64> {
+    let raw = mpv.get_property::<String>(key).ok()?;
+    raw.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
 
 fn pitch_filter() -> &'static str {
     #[cfg(test)]

@@ -437,8 +437,18 @@ export const toggleShuffle = () => invoke<void>('toggle_shuffle');
 export const setShuffle = (mode: 'off' | 'on' | 'dynamic') => invoke<void>('set_shuffle', { mode });
 export const setRepeat = (mode: RepeatMode) => invoke<void>('set_repeat', { mode });
 export const togglePause = () => invoke<void>('toggle_pause');
-/** The audible deck's RMS output level, in dBFS. `null` until the audio tap has a window. */
-export const getAudioLevel = () => invoke<number | null>('get_audio_level');
+/** What the audible deck is outputting, for the wave bars. `null` until the audio tap has a window. */
+export interface AudioSpectrum {
+	/** RMS of the last window, in dBFS. */
+	level: number;
+	/** Energy-weighted mean frequency of that window, in Hz. */
+	centroid: number;
+	/** Standard deviation around the centroid, in Hz. */
+	spread: number;
+	/** 0 for tonal, 1 for noise-like. */
+	flatness: number;
+}
+export const getAudioSpectrum = () => invoke<AudioSpectrum | null>('get_audio_spectrum');
 export const seek = (position: number) => invoke<void>('seek', { position });
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });

@@ -817,7 +817,12 @@ fn the_audio_tap_reports_the_output_level() {
     p.load(input.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
     p.play().unwrap();
     std::thread::sleep(Duration::from_millis(800));
-    wait_for("audio level", 5.0, || p.level().is_some_and(|db| db > -40.0 && db < 0.0));
+    wait_for("audio spectrum", 5.0, || p.spectrum().is_some());
+    let (level, centroid, spread, _) = p.spectrum().unwrap();
+    assert!(level > -40.0 && level < 0.0, "level out of range: {level}");
+    // A 440 Hz tone puts the real spectral centroid on 440 Hz, not on a fixed number.
+    assert!((centroid - 440.0).abs() < 90.0, "centroid is not the tone: {centroid}");
+    assert!(spread > 0.0, "no spectral spread: {spread}");
     let chain = p.mpv().get_property::<String>("af").unwrap();
     assert!(chain.contains("astats"), "tap missing from the chain: {chain}");
     p.stop().unwrap();
