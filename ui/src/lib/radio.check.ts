@@ -10,6 +10,7 @@ import {
 	followLevel,
 	isRadioWave,
 	levelToUnit,
+	waveDrive,
 	seedsFrom
 } from './radio.ts';
 import type { SongItem } from './api.ts';
@@ -59,9 +60,9 @@ ok(covers.join() === 'x,y,z', 'covers are distinct, skip missing art, and stop a
 ok(coversFrom([]).length === 0, 'no likes, no covers');
 
 // The wave bars: real dBFS from the audio tap, clamped to the meter's range.
-ok(levelToUnit(-38) === 0, 'the floor is silence');
-ok(levelToUnit(-8) === 1, 'a loud master tops out');
-ok(levelToUnit(-23) === 0.5, 'the middle of the range is half');
+ok(levelToUnit(-40) === 0, 'the floor is silence');
+ok(levelToUnit(-4) === 1, 'a loud master tops out');
+ok(levelToUnit(-22) === 0.5, 'the middle of the range is half');
 ok(levelToUnit(0) === 1 && levelToUnit(-90) === 0, 'clamped both ways');
 ok(levelToUnit(null) === 0 && levelToUnit(Number.NEGATIVE_INFINITY) === 0, 'no reading rests');
 
@@ -70,5 +71,12 @@ const up = followLevel(0, 1, 0.6, 0.12);
 const down = followLevel(1, 0, 0.6, 0.12);
 ok(up === 0.6 && down === 0.88, 'attack and release are taken as given');
 ok(followLevel(0.4, 0.4, 0.6, 0.12) === 0.4, 'a steady reading holds');
+
+// A hit above the baseline lifts the bars above their sustained height, and a dip below it
+// drops them further than the absolute level alone would.
+const steady = waveDrive(0.8, 0.8);
+ok(waveDrive(0.95, 0.8) > steady, 'a hit above the baseline lifts');
+ok(waveDrive(0.6, 0.8) < steady, 'a dip falls further');
+ok(waveDrive(1, 1) <= 1 && waveDrive(0, 0) >= 0.02, 'the drive is bounded');
 
 console.log('ok');

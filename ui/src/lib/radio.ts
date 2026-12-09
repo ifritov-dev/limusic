@@ -61,12 +61,21 @@ export function coversFrom(songs: SongItem[], limit = 4): string[] {
 }
 
 /**
- * dBFS to 0..1 for the wave bars. The window is narrow on purpose: music sits around -15 dBFS,
- * and a 42 dB window spent most of its range on silence nobody plays, so the bars barely moved.
+ * dBFS to 0..1 for the wave bars: -40 (near silence) to -4 (a loud master). Wide on purpose,
+ * because dB is logarithmic and the top of the range is where every track already lives.
  */
 export function levelToUnit(db: number | null | undefined): number {
 	if (db == null || !Number.isFinite(db)) return 0;
-	return Math.min(1, Math.max(0, (db + 38) / 30));
+	return Math.min(1, Math.max(0, (db + 40) / 36));
+}
+
+/**
+ * What a bar should aim for: the absolute loudness, plus how far this window sits above the slow
+ * baseline. Without the second term every bar just breathes with the mix; with it, a kick or a
+ * snare reads as a hit even though the absolute level barely moves.
+ */
+export function waveDrive(unit: number, baseline: number): number {
+	return Math.min(1, Math.max(0.02, 0.18 + unit * 0.82 + (unit - baseline) * 2.5));
 }
 
 /** Meter smoothing: move `attack` of the way up, `release` of the way down, per sample. */

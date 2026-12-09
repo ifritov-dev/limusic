@@ -22,7 +22,8 @@
 		followLevel,
 		isRadioWave,
 		levelToUnit,
-		seedsFrom
+		seedsFrom,
+		waveDrive
 	} from '$lib/radio';
 	import { t } from '$lib/i18n.svelte';
 
@@ -48,6 +49,8 @@
 
 	/** Real output level of the audible deck, per bar, 0..1 and smoothed. */
 	let levels = $state<number[]>(BARS.map(() => 0));
+	/** Slow average of the real level, so beats stand out against it. */
+	let baseline = 0;
 	const barHeight = (percent: number, level: number) => (playing ? 8 + (percent / 100) * level * 86 : 6);
 
 	// Polls the audio tap only while this card's wave is what is playing, so ordinary listening
@@ -55,13 +58,16 @@
 	$effect(() => {
 		if (!playing) {
 			levels = levels.map(() => 0);
+			baseline = 0;
 			return;
 		}
 		let cancelled = false;
 		const poll = async () => {
 			const db = await api.getAudioLevel().catch(() => null);
 			if (cancelled || db == null) return;
-			const target = levelToUnit(db);
+			const unit = levelToUnit(db);
+			baseline += (unit - baseline) * 0.035;
+			const target = waveDrive(unit, baseline);
 			// Every bar follows the same real level, but at its own speed: fast attack, slow
 			// release, with the coefficients spread across the row. That is what makes one number
 			// read as a moving spectrum instead of a single block breathing.
