@@ -2240,7 +2240,13 @@ export function initApp(mini = false): () => void {
 		api.onLtJoined((user) => toast(t('dialogs.listen_together.user_joined', { user }))),
 		api.onLinkState(applyLinkState)
 	];
-	const teardown = () => subs.forEach((u) => u.then((f) => f()));
+	// A dev HMR reload remounts the root layout while this module keeps its state. Clearing the
+	// flag lets the new mount subscribe and refetch instead of leaving the window on empty stores
+	// until a navigation happens to refill them.
+	const teardown = () => {
+		started = false;
+		subs.forEach((u) => u.then((f) => f()));
+	};
 	api.getQueue()
 		.then((q) => (playback.queue = q))
 		.catch(() => {});
