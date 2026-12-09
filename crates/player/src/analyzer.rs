@@ -217,7 +217,7 @@ fn read_pcm(fifo: &Path, stop: &AtomicBool, bands: &Mutex<[f32; BANDS]>) {
                 let next = analyze(&samples);
                 let mut current = bands.lock().unwrap();
                 for (band, fresh) in current.iter_mut().zip(next) {
-                    let speed = if fresh > *band { 0.55 } else { 0.12 };
+                    let speed = if fresh > *band { 0.9 } else { 0.3 };
                     *band += (fresh - *band) * speed;
                 }
             }
