@@ -16,16 +16,7 @@
 	import { getCached, putCached, LIBRARY_SONGS_KEY } from '$lib/pagecache';
 	import { thumb } from '$lib/thumb';
 	import { auth, openPlayer, playback, toast } from '$lib/player.svelte';
-	import {
-		RADIO_NAME,
-		coversFrom,
-		followLevel,
-		isRadioWave,
-		levelToUnit,
-		seedsFrom,
-		spectralShape,
-		waveDrive
-	} from '$lib/radio';
+	import { RADIO_NAME, coversFrom, followLevel, isRadioWave, seedsFrom } from '$lib/radio';
 	import { t } from '$lib/i18n.svelte';
 
 	type Cached = { items: SongItem[]; continuation?: string };
@@ -50,57 +41,35 @@
 	// each bar is at full loudness, so the row reads like a spectrum rather than one flat block.
 	const BARS = Array.from({ length: 64 }, (_, i) => 24 + ((i * 37) % 68));
 
-	/** Real output level of the audible deck, per bar, 0..1 and smoothed. */
+	/** Real band levels, one per bar, 0..1 and smoothed. */
 	let levels = $state<number[]>(BARS.map(() => 0));
-	/** Slow average of the real level, so beats stand out against it. */
-	let baseline = 0;
-	const barHeight = (level: number) => (playing ? 8 + level * 84 : 6);
-	/** Bands the song is not actually playing are cut, not left as faint stubs. */
-	const barOpacity = (level: number) => (playing ? Math.min(1, Math.max(0, (level - 0.15) * 5)) : 1);
+	const barHeight = (level: number) => (playing ? 6 + level * 88 : 6);
 
-	// Polls the audio tap only while this card's wave is what is playing, so ordinary listening
-	// pays nothing. The command reads one mpv property; it never touches the audio itself.
+	// Polls the analyzer only while this card's wave is what is playing. Real FFT bands, one row,
+	// interpolated across the bars: a plain visualizer that follows the song, not a meter.
 	$effect(() => {
 		if (!playing) {
 			levels = levels.map(() => 0);
-			baseline = 0;
 			return;
 		}
 		let cancelled = false;
 		const poll = async () => {
 			const heard = await api.getAudioSpectrum().catch(() => null);
-			if (cancelled || !heard) return;
-			const unit = levelToUnit(heard.level);
-			baseline += (unit - baseline) * 0.06;
-			const drive = waveDrive(unit, baseline);
-			const live = heard.bands?.length === BANDS && heard.bands.some((b) => b > 0.01);
-			const peak = live ? Math.max(0.2, ...heard.bands) : 1;
+			if (cancelled || !heard?.bands?.length) return;
+			const bands = heard.bands;
 			levels = levels.map((value, i) => {
-				// FFT bands are the real thing; the moments below only cover the analyzer's short
-				// warm-up after a track change.
-				let target: number;
-				if (live) {
-					const at = (i / (levels.length - 1)) * (heard.bands.length - 1);
-					const low = Math.floor(at);
-					const high = Math.min(heard.bands.length - 1, low + 1);
-					const band = heard.bands[low] * (1 - (at - low)) + heard.bands[high] * (at - low);
-					// Against the loudest band of this instant, then curved up: the row shows the
-					// shape of the spectrum, not 32 values that all sit near the top.
-					const relative = band / peak;
-					target = Math.min(1, Math.pow(relative, 1.5) * (0.55 + drive * 0.45));
-				} else {
-					const shape =
-						0.15 + 0.85 * spectralShape(i, levels.length, heard.centroid, heard.spread, heard.skewness);
-					const profile = 0.62 + BARS[i] / 240;
-					target = Math.min(1, Math.pow(drive, 0.65) * shape * profile);
-				}
-				const attack = 0.55 + ((i * 17) % 40) / 100;
-				const release = 0.06 + ((i * 29) % 12) / 100;
+				const at = (i / (levels.length - 1)) * (bands.length - 1);
+				const low = Math.floor(at);
+				const high = Math.min(bands.length - 1, low + 1);
+				const band = bands[low] * (1 - (at - low)) + bands[high] * (at - low);
+				const target = Math.min(1, Math.pow(band, 0.5));
+				const attack = 0.6 + ((i * 17) % 35) / 100;
+				const release = 0.08 + ((i * 29) % 12) / 100;
 				return followLevel(value, target, attack, release);
 			});
 		};
 		poll();
-		const timer = setInterval(poll, 60);
+		const timer = setInterval(poll, 55);
 		return () => {
 			cancelled = true;
 			clearInterval(timer);
@@ -251,7 +220,7 @@
 							class="wave-bar w-[5px] shrink-0 rounded-full {playing
 								? 'bg-primary/60'
 								: 'bg-foreground/15'}"
-							style="height:{barHeight(levels[i])}%;opacity:{barOpacity(levels[i])};"
+							style="height:{barHeight(levels[i])}%;"
 						></span>
 					{/each}
 				</div>
@@ -294,8 +263,7 @@
 	/* 120 ms: a touch longer than the 60 ms sample gap, so 16 Hz updates read as motion. */
 	.wave-bar {
 		transition:
-			height 120ms linear,
-			opacity 160ms ease,
+			height 90ms linear,
 			background-color 300ms ease;
 	}
 

@@ -25,8 +25,8 @@ const RATE: usize = 44_100;
 const WINDOW: usize = 4096;
 const LOW_HZ: f64 = 40.0;
 const HIGH_HZ: f64 = 12_000.0;
-const SILENCE_DB: f64 = -62.0;
-const LOUD_DB: f64 = -20.0;
+const SILENCE_DB: f64 = -70.0;
+const LOUD_DB: f64 = -18.0;
 
 pub struct Analyzer {
     bands: Arc<Mutex<[f32; BANDS]>>,
@@ -55,6 +55,7 @@ pub fn spawn(decks: Arc<Decks>, cache_dir: &str) -> Analyzer {
 /// Follow the audible deck: start a decode when its file changes, keep pause and position in step.
 fn supervise(decks: Arc<Decks>, dir: PathBuf, bands: Arc<Mutex<[f32; BANDS]>>) {
     let mut worker: Option<Worker> = None;
+    let mut failed: Option<String> = None;
     loop {
         std::thread::sleep(Duration::from_millis(120));
         let mpv = decks.active_mpv();
@@ -70,6 +71,10 @@ fn supervise(decks: Arc<Decks>, dir: PathBuf, bands: Arc<Mutex<[f32; BANDS]>>) {
         let reuse = worker.as_ref().is_some_and(|w| w.path == path);
         if !reuse {
             worker = Worker::start(&dir, &path, pos, paused, bands.clone());
+            if worker.is_none() && failed.as_deref() != Some(path.as_str()) {
+                tracing::warn!(path = %path, "wave analyzer could not start");
+                failed = Some(path.clone());
+            }
             continue;
         }
         if let Some(w) = &worker {
@@ -138,7 +143,8 @@ impl Worker {
             crate::loadfile_has_index(&mpv),
         );
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        if mpv.command("loadfile", &refs).is_err() {
+        if let Err(e) = mpv.command("loadfile", &refs) {
+            tracing::debug!(path = %path, error = %e, "wave analyzer load rejected");
             let _ = std::fs::remove_file(&fifo);
             return None;
         }

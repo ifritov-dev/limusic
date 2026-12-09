@@ -931,13 +931,8 @@ pub struct AudioSpectrum {
 #[tauri::command]
 pub fn get_audio_spectrum(state: St<'_>) -> Option<AudioSpectrum> {
     let (level, centroid, spread, skewness) = state.player.spectrum()?;
-    Some(AudioSpectrum {
-        level,
-        centroid,
-        spread,
-        skewness,
-        bands: state.analyzer.bands().to_vec(),
-    })
+    let bands = state.analyzer.bands();
+    Some(AudioSpectrum { level, centroid, spread, skewness, bands: bands.to_vec() })
 }
 
 // --- mini player (mini.rs) ------------------------------------------------------------------
