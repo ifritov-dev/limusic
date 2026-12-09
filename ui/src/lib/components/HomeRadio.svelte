@@ -73,9 +73,10 @@
 		};
 	});
 
-	// Leaving or pausing the wave settles the row back into dots.
+	// Leaving or pausing the wave settles the row back into dots. The `some` guard matters: the
+	// effect reads `levels` to rewrite them, and an unconditional write re-armed it forever.
 	$effect(() => {
-		if (!playing) levels = levels.map(() => 0);
+		if (!playing && levels.some((v) => v)) levels = levels.map(() => 0);
 	});
 
 	// A rewritten thumbnail size Google's CDN doesn't serve 404s: the wash degrades to the gradient
