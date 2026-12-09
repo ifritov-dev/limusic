@@ -1,0 +1,54 @@
+// Self-check for home's radio helpers. Plain node, like the other checks here:
+//
+//     node --experimental-strip-types ui/src/lib/radio.check.ts
+//
+// Prints "ok" and exits 0, or throws on the first broken invariant. Not imported by the app.
+import {
+	RADIO_NAME,
+	RADIO_QUEUE_TITLE,
+	coversFrom,
+	isRadioWave,
+	seedsFrom
+} from './radio.ts';
+import type { SongItem } from './api.ts';
+
+function ok(cond: boolean, what: string): void {
+	if (!cond) throw new Error(`FAIL: ${what}`);
+}
+
+const song = (id: string, thumbnail?: string): SongItem => ({
+	video_id: id,
+	title: id,
+	artists: 'a',
+	thumbnail
+});
+
+// The backend builds `<name> Radio`, and the card recognises its own queue by that exact title.
+ok(RADIO_QUEUE_TITLE === `${RADIO_NAME} Radio`, 'the queue title is what Rust builds');
+ok(isRadioWave('Your Radio'), 'the wave is recognised');
+ok(!isRadioWave('Your Radio 2'), 'a lookalike title is not the wave');
+ok(!isRadioWave('Some Song Radio'), 'another radio is not the wave');
+ok(!isRadioWave(null), 'no queue is not the wave');
+
+// Deterministic random: always the first candidate, so the shuffle itself is not under test.
+const first = () => 0;
+const songs = [song('a'), song('b'), song('a'), song('c'), song('')];
+const seeds = seedsFrom(songs, 3, first);
+ok(seeds.length === 3, 'three seeds');
+ok(new Set(seeds).size === seeds.length, 'seeds are distinct');
+ok(!seeds.includes(''), 'an empty id is never a seed');
+ok(seedsFrom([], 3, first).length === 0, 'no likes, no seeds');
+ok(seedsFrom([song('a'), song('a')], 3, first).join() === 'a', 'duplicates collapse');
+ok(seedsFrom(songs, 0, first).length === 0, 'a zero limit asks for nothing');
+
+const ordered = [song('a'), song('b'), song('c')];
+ok(
+	seedsFrom(ordered, 3, () => 0.999).join() === 'a,b,c',
+	'the picked order follows the shuffle'
+);
+
+const covers = coversFrom([song('a', 'x'), song('b', 'x'), song('c'), song('d', 'y'), song('e', 'z')]);
+ok(covers.join() === 'x,y,z', 'covers are distinct, skip missing art, and stop at four');
+ok(coversFrom([]).length === 0, 'no likes, no covers');
+
+console.log('ok');

@@ -164,6 +164,8 @@ export function hydrate(raw: unknown): Personal {
 		}
 		// Shortcuts sat above the arrangement until it became a section of its own; it stays on top.
 		if (order.length && !order.includes('@shortcuts')) order.unshift('@shortcuts');
+		// '@radio' is new in the same way, and it leads the sections it shipped beside.
+		if (order.length && !order.includes('@radio')) order.unshift('@radio');
 	}
 	return base;
 }

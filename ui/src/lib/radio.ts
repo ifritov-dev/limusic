@@ -1,0 +1,55 @@
+// Home's liked-music radio: the parts worth testing on their own. Pure and rune-free, like
+// `personal.ts`: `radio.check.ts` runs it under plain node.
+import type { SongItem } from './api';
+
+/**
+ * What the card passes as the radio's `name`. Rust titles a radio queue `<name> Radio`, so the
+ * fixed pair below is also how the card knows the queue playing right now is its own wave.
+ * English like the other built queue titles ("Your songs", "Your uploads").
+ */
+export const RADIO_NAME = 'Your';
+export const RADIO_QUEUE_TITLE = `${RADIO_NAME} Radio`;
+
+export function isRadioWave(sourceName: string | null | undefined): boolean {
+	return sourceName === RADIO_QUEUE_TITLE;
+}
+
+/** A shuffled index order, so each call can start the wave on a different liked song. */
+function shuffled<T>(list: T[], random: () => number): T[] {
+	const out = list.slice();
+	for (let i = out.length - 1; i > 0; i--) {
+		const j = Math.floor(random() * (i + 1));
+		[out[i], out[j]] = [out[j], out[i]];
+	}
+	return out;
+}
+
+/**
+ * Video ids to try seeding the radio with, in order: distinct, and only rows a radio can be asked
+ * for. Callers walk them until one takes, because YouTube can answer "no radio" for a single
+ * track and a wave that quietly does nothing is worse than one seeded a song later.
+ */
+export function seedsFrom(songs: SongItem[], limit = 3, random = Math.random): string[] {
+	const seen = new Set<string>();
+	const seeds: string[] = [];
+	for (const song of shuffled(songs, random)) {
+		if (seeds.length >= limit) break;
+		if (!song.video_id || seen.has(song.video_id)) continue;
+		seen.add(song.video_id);
+		seeds.push(song.video_id);
+	}
+	return seeds;
+}
+
+/** Distinct covers for the card's mosaic: the same album twice would draw one sleeve twice. */
+export function coversFrom(songs: SongItem[], limit = 4): string[] {
+	const seen = new Set<string>();
+	const covers: string[] = [];
+	for (const song of songs) {
+		if (covers.length >= limit) break;
+		if (!song.thumbnail || seen.has(song.thumbnail)) continue;
+		seen.add(song.thumbnail);
+		covers.push(song.thumbnail);
+	}
+	return covers;
+}

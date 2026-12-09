@@ -16,6 +16,7 @@
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import HomeHero from '$lib/components/HomeHero.svelte';
+	import HomeRadio from '$lib/components/HomeRadio.svelte';
 	import Shortcuts from '$lib/components/Shortcuts.svelte';
 	import RecentRail from '$lib/components/RecentRail.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
@@ -119,6 +120,7 @@
 	// --- the arrangement the user set in Edit home (personal.ts) --------------------------------
 	// The sections the app builds itself get reserved keys (a YouTube shelf title can't start with
 	// "@"), so they keep their slot even before (or without) any content to show.
+	const RADIO = '@radio';
 	const SHORTCUTS = '@shortcuts';
 	const RECENT = '@recent';
 	const FAMILIAR = '@familiar';
@@ -131,6 +133,7 @@
 	const hidden = $derived(hiddenSections(personal));
 	/** Ours above the feed, in the order they sit on a home nobody has arranged. */
 	const local = $derived<Block[]>([
+		{ id: RADIO, key: RADIO, title: t('common.radio') },
 		{ id: SHORTCUTS, key: SHORTCUTS, title: t('home.shortcuts') },
 		{ id: RECENT, key: RECENT, title: t('home.jump_back_in') },
 		{ id: FAMILIAR, key: FAMILIAR, title: t('home.familiar_artists') },
@@ -203,7 +206,15 @@
 		const order = personal.home.order;
 		if (!order.length) return false;
 		const rank = new Map(order.map((k, i) => [k, i]));
-		const here = new Set([SHORTCUTS, RECENT, FAMILIAR, LIVE, FORGOTTEN, ...feed.map((s) => s.kind)]);
+		const here = new Set([
+			RADIO,
+			SHORTCUTS,
+			RECENT,
+			FAMILIAR,
+			LIVE,
+			FORGOTTEN,
+			...feed.map((s) => s.kind)
+		]);
 		let deepest = -1;
 		for (const [k, r] of rank) if (here.has(k) && r > deepest) deepest = r;
 		// Kinds only: a title key left from another language would never arrive.
@@ -472,6 +483,8 @@
 						icon={block.shelf.kind === 'listen_again' ? IterationCcwIcon : undefined}
 						onMore={block.shelf.moreBrowseId ? () => showMore(block.shelf!) : undefined}
 					/>
+				{:else if block.key === RADIO}
+					<HomeRadio />
 				{:else if block.key === SHORTCUTS}
 					<Shortcuts />
 				{:else if block.key === RECENT}

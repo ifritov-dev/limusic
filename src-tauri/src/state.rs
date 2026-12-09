@@ -1906,6 +1906,9 @@ impl AppState {
         };
 
         let (mut items, seed) = self.fetch_radio(video_id.as_deref(), &playlist_id).await?;
+        // A wave plays each song once: the first page can list a track twice (and once as the
+        // seed), and it reaches the queue whole. Every later page is deduped by `absorb_radio`.
+        dedupe_page(&mut items);
         // The seed song comes back inside the first page (usually first, but the panel decides):
         // start there so a radio on song X actually opens on X. Only what follows it is reordered,
         // and a radio with no seed song (artist, album, playlist) is reordered whole.
@@ -6853,6 +6856,13 @@ fn freshen(items: &mut [SongItem], heard: &std::collections::HashMap<String, i64
     items.sort_by_key(|i| heard.get(&i.video_id).copied());
 }
 
+/// Keep the first row of each video id, in order. A radio's first page is the one that reaches the
+/// queue without `merge_radio`'s dedupe, and YouTube can repeat a track inside it.
+fn dedupe_page(items: &mut Vec<SongItem>) {
+    let mut seen = HashSet::new();
+    items.retain(|i| seen.insert(i.video_id.clone()));
+}
+
 /// Append radio-continuation tracks to the queue: dedupe against `existing` (the whole current
 /// queue + everything appended this hop), cap at `cap`, and mark each as `autoplay` so the UI can
 /// show where the chosen queue ends and autoplay begins. Returns how many were appended.
@@ -7612,14 +7622,15 @@ fn resolve_turn(
 mod tests {
     use super::{
         adopt_playlist_twins, adopt_twin, append_page, backfill_metadata, cache_horizon,
-        drop_duplicates, enqueue_at, format_duration, freshen, get_url, guest_insert_index,
-        guest_row, history_threshold, interleave_suggestions, is_mix, karaoke_prepare_request,
-        link_status, loading_current, loudness_gain, merge_radio, next_index, parse_duration_ms,
-        persist_fingerprint, playlist_context, prefer_version, prev_track_title, put_url,
-        queue_fingerprint, radio_seed_for, remote_list, remote_queue_json, retain_upcoming,
-        shuffle_new_queue, shuffle_upcoming, splice_radio_into, suggestion_anchor, swap_version,
-        trim_played, twin_position, unshuffled, upcoming_queued, LoadInFlight, QueueState,
-        RepeatMode, Shuffle, VideoUrls, KEEP_PLAYED, LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB,
+        dedupe_page, drop_duplicates, enqueue_at, format_duration, freshen, get_url,
+        guest_insert_index, guest_row, history_threshold, interleave_suggestions, is_mix,
+        karaoke_prepare_request, link_status, loading_current, loudness_gain, merge_radio,
+        next_index, parse_duration_ms, persist_fingerprint, playlist_context, prefer_version,
+        prev_track_title, put_url, queue_fingerprint, radio_seed_for, remote_list,
+        remote_queue_json, retain_upcoming, shuffle_new_queue, shuffle_upcoming, splice_radio_into,
+        suggestion_anchor, swap_version, trim_played, twin_position, unshuffled, upcoming_queued,
+        LoadInFlight, QueueState, RepeatMode, Shuffle, VideoUrls, KEEP_PLAYED,
+        LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB,
     };
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9113,6 +9124,14 @@ mod tests {
         assert!(!items[0].autoplay && !items[1].autoplay);
         // Nothing new in the radio result → 0, queue untouched (playback then stops as before).
         assert_eq!(merge_radio(&mut items.clone(), vec![song("a", None)], existing, 20), 0);
+    }
+
+    #[test]
+    fn a_radio_page_plays_each_song_once() {
+        let mut items: Vec<_> = ["a", "b", "a", "c", "b"].map(|id| song(id, None)).into();
+        dedupe_page(&mut items);
+        let ids: Vec<_> = items.iter().map(|i| i.video_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
     }
 
     #[test]
