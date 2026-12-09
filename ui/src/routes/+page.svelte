@@ -133,7 +133,7 @@
 	const hidden = $derived(hiddenSections(personal));
 	/** Ours above the feed, in the order they sit on a home nobody has arranged. */
 	const local = $derived<Block[]>([
-		{ id: RADIO, key: RADIO, title: t('common.radio') },
+		{ id: RADIO, key: RADIO, title: t('home.your_wave') },
 		{ id: SHORTCUTS, key: SHORTCUTS, title: t('home.shortcuts') },
 		{ id: RECENT, key: RECENT, title: t('home.jump_back_in') },
 		{ id: FAMILIAR, key: FAMILIAR, title: t('home.familiar_artists') },

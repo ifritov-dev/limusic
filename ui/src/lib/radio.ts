@@ -29,8 +29,14 @@ function shuffled<T>(list: T[], random: () => number): T[] {
  * for. Callers walk them until one takes, because YouTube can answer "no radio" for a single
  * track and a wave that quietly does nothing is worse than one seeded a song later.
  */
-export function seedsFrom(songs: SongItem[], limit = 3, random = Math.random): string[] {
-	const seen = new Set<string>();
+export function seedsFrom(
+	songs: SongItem[],
+	limit = 3,
+	random = Math.random,
+	/** Ids a new wave should avoid: the track already playing, and the last seed used. */
+	exclude: Iterable<string> = []
+): string[] {
+	const seen = new Set<string>(exclude);
 	const seeds: string[] = [];
 	for (const song of shuffled(songs, random)) {
 		if (seeds.length >= limit) break;

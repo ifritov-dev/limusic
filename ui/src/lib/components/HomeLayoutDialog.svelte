@@ -15,7 +15,7 @@
 		DashboardSquare02Icon,
 		DashboardSquareEditIcon,
 		DragDropVerticalIcon,
-		Radio02Icon,
+		AudioWaveformIcon,
 		RefreshIcon,
 		Tick02Icon,
 		UserStar01Icon,
@@ -49,7 +49,7 @@
 
 	// The sections the app builds get their own glyph; everything else is a YouTube shelf.
 	const OURS: Record<string, IconSvgElement> = {
-		'@radio': Radio02Icon,
+		'@radio': AudioWaveformIcon,
 		'@shortcuts': DashboardSquare02Icon,
 		'@recent': ArrowTurnBackwardIcon,
 		'@familiar': UserStar01Icon,

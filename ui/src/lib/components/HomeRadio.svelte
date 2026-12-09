@@ -1,14 +1,14 @@
 <script lang="ts">
-	// Home's Radio: one button that opens a YouTube radio seeded on a song from Liked Music, with
-	// the covers of what it draws on filling the right of the band. The wave is endless and deduped
-	// backend-side (`start_radio` drops a repeated first page, autoplay drops repeats against the
-	// queue), so one wave does not play a song twice.
+	// Home's Your Wave: one button that opens a YouTube radio seeded on a song from Liked Music,
+	// with the covers of what it draws on filling the right of the band. The wave is endless and
+	// deduped backend-side (`start_radio` drops a repeated first page, autoplay drops repeats
+	// against the queue), so one wave does not play a song twice.
 	//
 	// The section asks for nothing it can't do: signed out or a library with no liked songs draws
 	// nothing, rather than a play button that fails on click.
 	import { onDestroy } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { PauseIcon, PlayIcon } from '@hugeicons/core-free-icons';
+	import { PauseIcon, PlayIcon, ReloadIcon } from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import * as api from '$lib/api';
@@ -26,12 +26,22 @@
 	let songs = $state.raw<SongItem[]>([]);
 	let loading = $state(true);
 	let busy = $state(false);
+	/** The song the last wave opened on, so "new wave" doesn't hand back the same one. */
+	let lastSeed: string | null = null;
 
 	const covers = $derived(coversFrom(songs, 4));
 	/** The queue playing right now is this card's wave: the backend names it `<name> Radio`. */
 	const wave = $derived(isRadioWave(playback.queue.sourceName));
 	const playing = $derived(wave && !!playback.now && !playback.paused);
 	const disabled = $derived(busy || (!wave && (loading || !songs.length)));
+
+	// A static, varied set of bars: `Math.random` here would only make each paint differ for no
+	// reason. The stagger is what reads as sound.
+	const BARS = Array.from({ length: 36 }, (_, i) => ({
+		height: 24 + ((i * 37) % 68),
+		duration: 900 + ((i * 53) % 700),
+		delay: -((i * 131) % 1200)
+	}));
 
 	// A rewritten thumbnail size Google's CDN doesn't serve 404s: the wash degrades to the gradient
 	// rather than a broken-image glyph (same guard as HomeHero). Re-armed when the covers change.
@@ -83,9 +93,21 @@
 		start();
 	}
 
-	async function start() {
+	/** Restart with different songs: a seed other than what is playing, and other than last time. */
+	function restart() {
+		start(true);
+	}
+
+	async function start(fresh = false) {
 		if (busy) return;
-		const seeds = seedsFrom(songs);
+		const avoid = new Set<string>();
+		if (fresh || wave) {
+			if (playback.now?.videoId) avoid.add(playback.now.videoId);
+			if (lastSeed) avoid.add(lastSeed);
+		}
+		// A one-song library has nothing to avoid: better to replay it than to do nothing.
+		let seeds = seedsFrom(songs, 3, Math.random, avoid);
+		if (!seeds.length) seeds = seedsFrom(songs, 3);
 		if (!seeds.length) return;
 		busy = true;
 		toast(t('toasts.starting_radio'));
@@ -94,6 +116,7 @@
 			for (let i = 0; i < seeds.length; i++) {
 				try {
 					await api.startRadio('song', seeds[i], RADIO_NAME);
+					lastSeed = seeds[i];
 					return;
 				} catch (e) {
 					// One track without a radio shouldn't sink the wave: try the next liked song,
@@ -122,20 +145,57 @@
 			{/if}
 			<div class="absolute inset-0 bg-gradient-to-r from-background via-background/80 to-background/40"></div>
 		</div>
-		<div class="relative flex items-center gap-5 p-4 sm:p-5">
-			<div class="min-w-0 flex-1">
-				<h2 class="font-heading text-2xl font-bold tracking-tight">{t('common.radio')}</h2>
-				<p class="mt-0.5 text-sm text-muted-foreground">{t('home.radio_tagline')}</p>
-				<Button class="mt-3 gap-2 rounded-full" disabled={disabled} onclick={press}>
-					<HugeiconsIcon icon={playing ? PauseIcon : PlayIcon} class="h-4 w-4" />
-					{playing ? t('player.pause') : t('player.play')}
-				</Button>
+		<div class="relative flex items-center gap-6 p-4 sm:p-5">
+			<div class="min-w-0 shrink-0">
+				<h2 class="font-heading text-2xl font-bold tracking-tight">{t('home.your_wave')}</h2>
+				<p class="mt-0.5 max-w-[22rem] text-sm text-muted-foreground">
+					{t('home.your_wave_tagline')}
+				</p>
+				<div class="mt-3 flex items-center gap-2">
+					<Button class="gap-2 rounded-full" {disabled} onclick={press}>
+						<!-- HugeiconsIcon freezes `icon` at mount and only re-renders `showAlt`, so the
+						     play/pause swap has to ride `altIcon` (same as PlayerBar). -->
+						<HugeiconsIcon icon={PauseIcon} altIcon={PlayIcon} showAlt={!playing} class="h-4 w-4" />
+						{playing ? t('player.pause') : t('player.play')}
+					</Button>
+					<Button
+						variant="outline"
+						size="icon"
+						class="rounded-full"
+						title={t('home.new_wave')}
+						aria-label={t('home.new_wave')}
+						{disabled}
+						onclick={restart}
+					>
+						<HugeiconsIcon icon={ReloadIcon} class="h-4 w-4" />
+					</Button>
+				</div>
+			</div>
+			<!-- The middle is otherwise dead space between the text and the covers. Bars only while
+			     this card's wave is actually playing, so it reads as a state, not decoration. -->
+			<div
+				class="hidden h-16 min-w-0 flex-1 items-center justify-center md:flex"
+				aria-hidden="true"
+			>
+				{#if playing}
+					<div class="wave-fade flex h-full w-full max-w-lg items-center gap-1">
+						{#each BARS as bar, i (i)}
+							<span
+								class="wave-bar max-w-1.5 min-w-[2px] flex-1 rounded-full bg-primary/60"
+								style="height:{bar.height}%; animation-duration:{bar.duration}ms; animation-delay:{bar.delay}ms;"
+							></span>
+						{/each}
+					</div>
+				{/if}
 			</div>
 			<!-- Four sleeves, so the band has a face and the space beside the text isn't a void.
 			     Hidden on narrow windows, where the text needs the width more than the mosaic does. -->
-			<div class="hidden shrink-0 sm:block">
+			<div class="ml-auto hidden shrink-0 sm:block">
 				{#if loading}
-					<div class="grid h-28 w-28 grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-xl" aria-hidden="true">
+					<div
+						class="grid h-28 w-28 grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-xl"
+						aria-hidden="true"
+					>
 						{#each Array(4) as _, i (i)}
 							<Skeleton class="h-full w-full rounded-none" />
 						{/each}
@@ -161,3 +221,40 @@
 		</div>
 	</section>
 {/if}
+
+<style>
+	@keyframes wave-bar {
+		0%,
+		100% {
+			transform: scaleY(0.25);
+		}
+		50% {
+			transform: scaleY(1);
+		}
+	}
+
+	.wave-bar {
+		transform-origin: center;
+		animation-name: wave-bar;
+		animation-timing-function: ease-in-out;
+		animation-iteration-count: infinite;
+	}
+
+	/* Fades the ends into the band instead of starting and stopping on a hard edge. */
+	.wave-fade {
+		mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+		-webkit-mask-image: linear-gradient(
+			to right,
+			transparent,
+			black 8%,
+			black 92%,
+			transparent
+		);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.wave-bar {
+			animation: none;
+		}
+	}
+</style>

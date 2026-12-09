@@ -40,6 +40,11 @@ ok(!seeds.includes(''), 'an empty id is never a seed');
 ok(seedsFrom([], 3, first).length === 0, 'no likes, no seeds');
 ok(seedsFrom([song('a'), song('a')], 3, first).join() === 'a', 'duplicates collapse');
 ok(seedsFrom(songs, 0, first).length === 0, 'a zero limit asks for nothing');
+ok(
+	seedsFrom(songs, 3, first, ['a']).join() === 'b,c',
+	'a new wave skips the seed already playing'
+);
+ok(seedsFrom([song('a'), song('b')], 3, first, ['a', 'b']).length === 0, 'everything avoided');
 
 const ordered = [song('a'), song('b'), song('c')];
 ok(
