@@ -437,6 +437,8 @@ export const toggleShuffle = () => invoke<void>('toggle_shuffle');
 export const setShuffle = (mode: 'off' | 'on' | 'dynamic') => invoke<void>('set_shuffle', { mode });
 export const setRepeat = (mode: RepeatMode) => invoke<void>('set_repeat', { mode });
 export const togglePause = () => invoke<void>('toggle_pause');
+/** The audible deck's RMS output level, in dBFS. `null` until the audio tap has a window. */
+export const getAudioLevel = () => invoke<number | null>('get_audio_level');
 export const seek = (position: number) => invoke<void>('seek', { position });
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });

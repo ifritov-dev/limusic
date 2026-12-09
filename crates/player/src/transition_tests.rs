@@ -802,3 +802,23 @@ fn clock_reads_follow_the_wall_clock_at_any_tempo() {
     }
     p.stop().unwrap();
 }
+
+/// The Home visualizer reads real output: the `astats` tap on the chain has to publish an RMS
+/// level for what is playing, and it has to be the audible deck's chain.
+#[test]
+fn the_audio_tap_reports_the_output_level() {
+    let dir = std::env::temp_dir().join("limusic-level-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("tone.wav");
+    wav(&input, 2.0, |t| tone(440.0, t));
+
+    let p = Player::new(dir.to_str().unwrap()).unwrap();
+    p.mpv().set_property("ao", "null").unwrap();
+    p.load(input.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
+    p.play().unwrap();
+    std::thread::sleep(Duration::from_millis(800));
+    wait_for("audio level", 5.0, || p.level().is_some_and(|db| db > -40.0 && db < 0.0));
+    let chain = p.mpv().get_property::<String>("af").unwrap();
+    assert!(chain.contains("astats"), "tap missing from the chain: {chain}");
+    p.stop().unwrap();
+}

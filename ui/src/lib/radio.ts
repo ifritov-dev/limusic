@@ -59,3 +59,17 @@ export function coversFrom(songs: SongItem[], limit = 4): string[] {
 	}
 	return covers;
 }
+
+/**
+ * dBFS to 0..1 for the wave bars. The window is narrow on purpose: music sits around -15 dBFS,
+ * and a 42 dB window spent most of its range on silence nobody plays, so the bars barely moved.
+ */
+export function levelToUnit(db: number | null | undefined): number {
+	if (db == null || !Number.isFinite(db)) return 0;
+	return Math.min(1, Math.max(0, (db + 38) / 30));
+}
+
+/** Meter smoothing: move `attack` of the way up, `release` of the way down, per sample. */
+export function followLevel(prev: number, next: number, attack: number, release: number): number {
+	return prev + (next - prev) * (next > prev ? attack : release);
+}

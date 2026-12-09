@@ -915,6 +915,13 @@ pub async fn get_playback(state: St<'_>) -> Result<serde_json::Value, String> {
     Ok(state.playback_snapshot().await)
 }
 
+/// Current output level in dBFS, for Home's Your Wave bars. Read-only and cheap: the card polls it
+/// only while its wave plays, so nothing here runs during ordinary listening.
+#[tauri::command]
+pub fn get_audio_level(state: St<'_>) -> Option<f64> {
+    state.player.level()
+}
+
 // --- mini player (mini.rs) ------------------------------------------------------------------
 
 /// Swap the app for the floating widget: the main window hides to the tray behind it.

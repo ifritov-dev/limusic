@@ -16,7 +16,14 @@
 	import { getCached, putCached, LIBRARY_SONGS_KEY } from '$lib/pagecache';
 	import { thumb } from '$lib/thumb';
 	import { auth, openPlayer, playback, toast } from '$lib/player.svelte';
-	import { RADIO_NAME, coversFrom, isRadioWave, seedsFrom } from '$lib/radio';
+	import {
+		RADIO_NAME,
+		coversFrom,
+		followLevel,
+		isRadioWave,
+		levelToUnit,
+		seedsFrom
+	} from '$lib/radio';
 	import { t } from '$lib/i18n.svelte';
 
 	type Cached = { items: SongItem[]; continuation?: string };
@@ -35,13 +42,42 @@
 	const playing = $derived(wave && !!playback.now && !playback.paused);
 	const disabled = $derived(busy || (!wave && (loading || !songs.length)));
 
-	// A static, varied set of bars: `Math.random` here would only make each paint differ for no
-	// reason. The stagger is what reads as sound.
-	const BARS = Array.from({ length: 64 }, (_, i) => ({
-		height: 24 + ((i * 37) % 68),
-		duration: 900 + ((i * 53) % 700),
-		delay: -((i * 131) % 1200)
-	}));
+	// A fixed, varied height profile. The audio supplies the level; this only decides how tall
+	// each bar is at full loudness, so the row reads like a spectrum rather than one flat block.
+	const BARS = Array.from({ length: 64 }, (_, i) => 24 + ((i * 37) % 68));
+
+	/** Real output level of the audible deck, per bar, 0..1 and smoothed. */
+	let levels = $state<number[]>(BARS.map(() => 0));
+	const barHeight = (percent: number, level: number) => (playing ? 8 + (percent / 100) * level * 86 : 6);
+
+	// Polls the audio tap only while this card's wave is what is playing, so ordinary listening
+	// pays nothing. The command reads one mpv property; it never touches the audio itself.
+	$effect(() => {
+		if (!playing) {
+			levels = levels.map(() => 0);
+			return;
+		}
+		let cancelled = false;
+		const poll = async () => {
+			const db = await api.getAudioLevel().catch(() => null);
+			if (cancelled || db == null) return;
+			const target = levelToUnit(db);
+			// Every bar follows the same real level, but at its own speed: fast attack, slow
+			// release, with the coefficients spread across the row. That is what makes one number
+			// read as a moving spectrum instead of a single block breathing.
+			levels = levels.map((value, i) => {
+				const attack = 0.35 + ((i * 17) % 40) / 100;
+				const release = 0.05 + ((i * 29) % 15) / 100;
+				return followLevel(value, target, attack, release);
+			});
+		};
+		poll();
+		const timer = setInterval(poll, 60);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	});
 
 	// A rewritten thumbnail size Google's CDN doesn't serve 404s: the wash degrades to the gradient
 	// rather than a broken-image glyph (same guard as HomeHero). Re-armed when the covers change.
@@ -172,21 +208,22 @@
 				</div>
 			</div>
 			<!-- The middle is otherwise dead space between the text and the covers. Idle, it is a row
-			     of dots; playing, the same bars come alive, so the change reads as a state. -->
+			     of dots; playing, the same bars follow the real output level, so the change reads as
+			     a state and the motion as the song. -->
 			<div
 				class="hidden h-16 min-w-0 flex-1 items-center justify-center overflow-hidden md:flex"
 				aria-hidden="true"
 			>
 				<div class="wave-fade flex h-full w-full items-center justify-between">
-					{#each BARS as bar, i (i)}
-						<!-- One element per bar, always the same height value in the same unit, so pause
-						     and resume interpolate instead of snapping: the bars settle into dots and
-						     rise back out of them. -->
+					{#each BARS as percent, i (i)}
+						<!-- Percentages on both ends of the transition (and a floor while playing), so
+						     pause and resume interpolate instead of snapping, and silence still shows
+						     a bar rather than a gap. -->
 						<span
 							class="wave-bar w-[5px] shrink-0 rounded-full {playing
 								? 'bg-primary/60'
-								: 'wave-idle bg-foreground/15'}"
-							style="height:{playing ? bar.height : 6}%;animation-duration:{bar.duration}ms;animation-delay:{bar.delay}ms;"
+								: 'bg-foreground/15'}"
+							style="height:{barHeight(percent, levels[i])}%;"
 						></span>
 					{/each}
 				</div>
@@ -226,29 +263,11 @@
 {/if}
 
 <style>
-	@keyframes wave-bar {
-		0%,
-		100% {
-			transform: scaleY(0.25);
-		}
-		50% {
-			transform: scaleY(1);
-		}
-	}
-
+	/* 120 ms: a touch longer than the 60 ms sample gap, so 16 Hz updates read as motion. */
 	.wave-bar {
-		transform-origin: center;
-		animation-name: wave-bar;
-		animation-timing-function: ease-in-out;
-		animation-iteration-count: infinite;
 		transition:
-			height 340ms cubic-bezier(0.22, 1, 0.36, 1),
-			background-color 340ms ease;
-	}
-
-	/* Paused, or never started: the transform stops and the height transition draws them down. */
-	.wave-idle {
-		animation: none;
+			height 120ms linear,
+			background-color 300ms ease;
 	}
 
 	/* Fades the ends into the band instead of starting and stopping on a hard edge. */
@@ -265,7 +284,6 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.wave-bar {
-			animation: none;
 			transition: none;
 		}
 	}
