@@ -60,47 +60,7 @@ export function coversFrom(songs: SongItem[], limit = 4): string[] {
 	return covers;
 }
 
-/**
- * dBFS to 0..1 for the wave bars: -40 (near silence) to -4 (a loud master). Wide on purpose,
- * because dB is logarithmic and the top of the range is where every track already lives.
- */
-export function levelToUnit(db: number | null | undefined): number {
-	if (db == null || !Number.isFinite(db)) return 0;
-	return Math.min(1, Math.max(0, (db + 40) / 36));
-}
-
-/**
- * What a bar should aim for: the absolute loudness, plus how far this window sits above the slow
- * baseline. Without the second term every bar just breathes with the mix; with it, a kick or a
- * snare reads as a hit even though the absolute level barely moves.
- */
-export function waveDrive(unit: number, baseline: number): number {
-	return Math.min(1, Math.max(0.02, 0.12 + unit * 0.88 + (unit - baseline) * 3.6));
-}
-
 /** Meter smoothing: move `attack` of the way up, `release` of the way down, per sample. */
 export function followLevel(prev: number, next: number, attack: number, release: number): number {
 	return prev + (next - prev) * (next > prev ? attack : release);
-}
-
-/**
- * How strongly bar `index` of `count` is lit. The row is the band the song is playing, not the
- * whole audible range: that band is mapped across the full width so the wave always fills its
- * space, and the real skewness decides whether its energy leans left or right.
- */
-export function spectralShape(
-	index: number,
-	count: number,
-	centroid: number,
-	spread: number,
-	skewness = 0
-): number {
-	if (count < 2 || !(centroid > 0) || !Number.isFinite(centroid)) return 0.5;
-	const relative = Math.min(2, Math.max(0.45, spread / centroid));
-	const lean = Math.min(2, Math.max(-2, Number.isFinite(skewness) ? skewness : 0));
-	const mu = 0.5 - lean * 0.12;
-	// Wide enough to reach both ends of the row: an empty edge would read as a broken meter.
-	const sigma = Math.min(0.55, Math.max(0.42, 0.4 + relative * 0.08));
-	const z = (index / (count - 1) - mu) / sigma;
-	return Math.exp(-0.5 * z * z);
 }

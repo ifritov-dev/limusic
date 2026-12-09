@@ -62,7 +62,7 @@
 				const low = Math.floor(at);
 				const high = Math.min(bands.length - 1, low + 1);
 				const band = bands[low] * (1 - (at - low)) + bands[high] * (at - low);
-				const target = Math.min(1, Math.pow(band, 0.5));
+				const target = Math.min(1, Math.pow(band, 1.15));
 				const attack = 0.6 + ((i * 17) % 35) / 100;
 				const release = 0.08 + ((i * 29) % 12) / 100;
 				return followLevel(value, target, attack, release);
