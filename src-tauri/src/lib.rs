@@ -50,6 +50,7 @@ mod taskbar;
 mod tray;
 mod videoproxy;
 mod watchtime;
+mod wave;
 mod webhealth;
 mod webview;
 mod windowtitle;
@@ -1294,6 +1295,7 @@ pub fn run() {
                 lastfm,
             ));
             app.manage(app_state.clone());
+            wave::spawn(handle.clone(), app_state.analyzer.clone());
 
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
@@ -1601,7 +1603,6 @@ pub fn run() {
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
-            commands::get_audio_spectrum,
             commands::video_stream,
             commands::forget_video_stream,
             commands::native_video_rect,

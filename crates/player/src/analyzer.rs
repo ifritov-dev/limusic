@@ -28,6 +28,7 @@ const HIGH_HZ: f64 = 12_000.0;
 const SILENCE_DB: f64 = -70.0;
 const LOUD_DB: f64 = -18.0;
 
+#[derive(Clone)]
 pub struct Analyzer {
     bands: Arc<Mutex<[f32; BANDS]>>,
 }

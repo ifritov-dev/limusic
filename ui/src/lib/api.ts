@@ -437,20 +437,9 @@ export const toggleShuffle = () => invoke<void>('toggle_shuffle');
 export const setShuffle = (mode: 'off' | 'on' | 'dynamic') => invoke<void>('set_shuffle', { mode });
 export const setRepeat = (mode: RepeatMode) => invoke<void>('set_repeat', { mode });
 export const togglePause = () => invoke<void>('toggle_pause');
-/** What the audible deck is outputting, for the wave bars. `null` until the audio tap has a window. */
-export interface AudioSpectrum {
-	/** RMS of the last window, in dBFS. */
-	level: number;
-	/** Energy-weighted mean frequency of that window, in Hz. */
-	centroid: number;
-	/** Standard deviation around the centroid, in Hz. */
-	spread: number;
-	/** Positive when the spectrum trails off toward the highs, negative the other way. */
-	skewness: number;
-	/** Real per-band levels from 40 Hz to 12 kHz, all zero until the analyzer hears a window. */
-	bands: number[];
-}
-export const getAudioSpectrum = () => invoke<AudioSpectrum | null>('get_audio_spectrum');
+/** Real FFT bands for Home's wave bars, pushed while they change rather than polled. */
+export const onWaveBands = (cb: (bands: number[]) => void): Promise<UnlistenFn> =>
+	listen<number[]>('wave-bands', (e) => cb(e.payload));
 export const seek = (position: number) => invoke<void>('seek', { position });
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });

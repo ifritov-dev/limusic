@@ -6,7 +6,7 @@
 	//
 	// The section asks for nothing it can't do: signed out or a library with no liked songs draws
 	// nothing, rather than a play button that fails on click.
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PauseIcon, PlayIcon, ReloadIcon } from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
@@ -45,35 +45,37 @@
 	let levels = $state<number[]>(BARS.map(() => 0));
 	const barHeight = (level: number) => (playing ? 6 + level * 88 : 6);
 
-	// Polls the analyzer only while this card's wave is what is playing. Real FFT bands, one row,
-	// interpolated across the bars: a plain visualizer that follows the song, not a meter.
-	$effect(() => {
-		if (!playing) {
-			levels = levels.map(() => 0);
-			return;
-		}
-		let cancelled = false;
-		const poll = async () => {
-			const heard = await api.getAudioSpectrum().catch(() => null);
-			if (cancelled || !heard?.bands?.length) return;
-			const bands = heard.bands;
-			levels = levels.map((value, i) => {
-				const at = (i / (levels.length - 1)) * (bands.length - 1);
-				const low = Math.floor(at);
-				const high = Math.min(bands.length - 1, low + 1);
-				const band = bands[low] * (1 - (at - low)) + bands[high] * (at - low);
-				const target = Math.min(1, Math.pow(band, 1.35));
-				const attack = 0.8 + ((i * 17) % 21) / 100;
-				const release = 0.2 + ((i * 29) % 18) / 100;
-				return followLevel(value, target, attack, release);
-			});
-		};
-		poll();
-		const timer = setInterval(poll, 50);
+	// The analyzer pushes bands as they change. Events survive a window going inactive; a timer
+	// did not, and the row froze until the window was touched again.
+	function applyBands(bands: number[]) {
+		if (!playing || !bands.length) return;
+		levels = levels.map((value, i) => {
+			const at = (i / (levels.length - 1)) * (bands.length - 1);
+			const low = Math.floor(at);
+			const high = Math.min(bands.length - 1, low + 1);
+			const band = bands[low] * (1 - (at - low)) + bands[high] * (at - low);
+			const target = Math.min(1, Math.pow(band, 1.35));
+			const attack = 0.8 + ((i * 17) % 21) / 100;
+			const release = 0.2 + ((i * 29) % 18) / 100;
+			return followLevel(value, target, attack, release);
+		});
+	}
+
+	let unlisten: (() => void) | null = null;
+	onMount(() => {
+		let dead = false;
+		api.onWaveBands((bands) => {
+			if (!dead) applyBands(bands);
+		}).then((fn) => (dead ? fn() : (unlisten = fn)));
 		return () => {
-			cancelled = true;
-			clearInterval(timer);
+			dead = true;
+			unlisten?.();
 		};
+	});
+
+	// Leaving or pausing the wave settles the row back into dots.
+	$effect(() => {
+		if (!playing) levels = levels.map(() => 0);
 	});
 
 	// A rewritten thumbnail size Google's CDN doesn't serve 404s: the wash degrades to the gradient

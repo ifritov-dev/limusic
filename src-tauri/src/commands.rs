@@ -915,26 +915,6 @@ pub async fn get_playback(state: St<'_>) -> Result<serde_json::Value, String> {
     Ok(state.playback_snapshot().await)
 }
 
-/// What the audible deck is outputting, for Home's Your Wave bars: level plus the spectral
-/// centroid and spread. Read-only and cheap: the card polls it only while its wave plays, so
-/// nothing here runs during ordinary listening.
-#[derive(serde::Serialize)]
-pub struct AudioSpectrum {
-    level: f64,
-    centroid: f64,
-    spread: f64,
-    skewness: f64,
-    /// Real per-band levels, 40 Hz to 12 kHz. All zero until the analyzer has heard a window.
-    bands: Vec<f32>,
-}
-
-#[tauri::command]
-pub fn get_audio_spectrum(state: St<'_>) -> Option<AudioSpectrum> {
-    let (level, centroid, spread, skewness) = state.player.spectrum()?;
-    let bands = state.analyzer.bands();
-    Some(AudioSpectrum { level, centroid, spread, skewness, bands: bands.to_vec() })
-}
-
 // --- mini player (mini.rs) ------------------------------------------------------------------
 
 /// Swap the app for the floating widget: the main window hides to the tray behind it.
