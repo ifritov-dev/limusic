@@ -37,7 +37,7 @@
 
 	// A static, varied set of bars: `Math.random` here would only make each paint differ for no
 	// reason. The stagger is what reads as sound.
-	const BARS = Array.from({ length: 36 }, (_, i) => ({
+	const BARS = Array.from({ length: 64 }, (_, i) => ({
 		height: 24 + ((i * 37) % 68),
 		duration: 900 + ((i * 53) % 700),
 		delay: -((i * 131) % 1200)
@@ -174,14 +174,14 @@
 			<!-- The middle is otherwise dead space between the text and the covers. Bars only while
 			     this card's wave is actually playing, so it reads as a state, not decoration. -->
 			<div
-				class="hidden h-16 min-w-0 flex-1 items-center justify-center md:flex"
+				class="hidden h-16 min-w-0 flex-1 items-center justify-center overflow-hidden md:flex"
 				aria-hidden="true"
 			>
 				{#if playing}
-					<div class="wave-fade flex h-full w-full max-w-lg items-center gap-1">
+					<div class="wave-fade flex h-full w-full items-center justify-between">
 						{#each BARS as bar, i (i)}
 							<span
-								class="wave-bar max-w-1.5 min-w-[2px] flex-1 rounded-full bg-primary/60"
+								class="wave-bar w-[5px] shrink-0 rounded-full bg-primary/60"
 								style="height:{bar.height}%; animation-duration:{bar.duration}ms; animation-delay:{bar.delay}ms;"
 							></span>
 						{/each}
