@@ -179,13 +179,14 @@
 			>
 				<div class="wave-fade flex h-full w-full items-center justify-between">
 					{#each BARS as bar, i (i)}
+						<!-- One element per bar, always the same height value in the same unit, so pause
+						     and resume interpolate instead of snapping: the bars settle into dots and
+						     rise back out of them. -->
 						<span
-							class="w-[5px] shrink-0 rounded-full {playing
-								? 'wave-bar bg-primary/60'
-								: 'h-1 bg-foreground/15'}"
-							style={playing
-								? `height:${bar.height}%;animation-duration:${bar.duration}ms;animation-delay:${bar.delay}ms;`
-								: undefined}
+							class="wave-bar w-[5px] shrink-0 rounded-full {playing
+								? 'bg-primary/60'
+								: 'wave-idle bg-foreground/15'}"
+							style="height:{playing ? bar.height : 6}%;animation-duration:{bar.duration}ms;animation-delay:{bar.delay}ms;"
 						></span>
 					{/each}
 				</div>
@@ -240,6 +241,14 @@
 		animation-name: wave-bar;
 		animation-timing-function: ease-in-out;
 		animation-iteration-count: infinite;
+		transition:
+			height 340ms cubic-bezier(0.22, 1, 0.36, 1),
+			background-color 340ms ease;
+	}
+
+	/* Paused, or never started: the transform stops and the height transition draws them down. */
+	.wave-idle {
+		animation: none;
 	}
 
 	/* Fades the ends into the band instead of starting and stopping on a hard edge. */
@@ -257,6 +266,7 @@
 	@media (prefers-reduced-motion: reduce) {
 		.wave-bar {
 			animation: none;
+			transition: none;
 		}
 	}
 </style>
