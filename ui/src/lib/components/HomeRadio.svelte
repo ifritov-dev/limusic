@@ -171,22 +171,24 @@
 					</Button>
 				</div>
 			</div>
-			<!-- The middle is otherwise dead space between the text and the covers. Bars only while
-			     this card's wave is actually playing, so it reads as a state, not decoration. -->
+			<!-- The middle is otherwise dead space between the text and the covers. Idle, it is a row
+			     of dots; playing, the same bars come alive, so the change reads as a state. -->
 			<div
 				class="hidden h-16 min-w-0 flex-1 items-center justify-center overflow-hidden md:flex"
 				aria-hidden="true"
 			>
-				{#if playing}
-					<div class="wave-fade flex h-full w-full items-center justify-between">
-						{#each BARS as bar, i (i)}
-							<span
-								class="wave-bar w-[5px] shrink-0 rounded-full bg-primary/60"
-								style="height:{bar.height}%; animation-duration:{bar.duration}ms; animation-delay:{bar.delay}ms;"
-							></span>
-						{/each}
-					</div>
-				{/if}
+				<div class="wave-fade flex h-full w-full items-center justify-between">
+					{#each BARS as bar, i (i)}
+						<span
+							class="w-[5px] shrink-0 rounded-full {playing
+								? 'wave-bar bg-primary/60'
+								: 'h-1 bg-foreground/15'}"
+							style={playing
+								? `height:${bar.height}%;animation-duration:${bar.duration}ms;animation-delay:${bar.delay}ms;`
+								: undefined}
+						></span>
+					{/each}
+				</div>
 			</div>
 			<!-- Four sleeves, so the band has a face and the space beside the text isn't a void.
 			     Hidden on narrow windows, where the text needs the width more than the mosaic does. -->
