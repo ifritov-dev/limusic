@@ -923,13 +923,21 @@ pub struct AudioSpectrum {
     level: f64,
     centroid: f64,
     spread: f64,
-    flatness: f64,
+    skewness: f64,
+    /// Real per-band levels, 40 Hz to 12 kHz. All zero until the analyzer has heard a window.
+    bands: Vec<f32>,
 }
 
 #[tauri::command]
 pub fn get_audio_spectrum(state: St<'_>) -> Option<AudioSpectrum> {
-    let (level, centroid, spread, flatness) = state.player.spectrum()?;
-    Some(AudioSpectrum { level, centroid, spread, flatness })
+    let (level, centroid, spread, skewness) = state.player.spectrum()?;
+    Some(AudioSpectrum {
+        level,
+        centroid,
+        spread,
+        skewness,
+        bands: state.analyzer.bands().to_vec(),
+    })
 }
 
 // --- mini player (mini.rs) ------------------------------------------------------------------

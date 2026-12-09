@@ -67,6 +67,8 @@ pub struct AppState {
     pub it: InnerTube,
     pub clients: Clients,
     pub player: Player,
+    /// Muted FFT analyzer behind Home's wave bars (crates/player/src/analyzer.rs).
+    pub analyzer: player::Analyzer,
     pub db: Arc<Db>,
     pub app: AppHandle,
     pub orchestrator: Arc<Orchestrator>,
@@ -747,10 +749,12 @@ impl AppState {
         discord: Option<DiscordHandle>,
         lastfm: crate::lastfm::LastfmHandle,
     ) -> Self {
+        let analyzer = player.start_analyzer();
         AppState {
             it,
             clients,
             player,
+            analyzer,
             db,
             app,
             orchestrator,

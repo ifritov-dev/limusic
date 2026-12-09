@@ -80,10 +80,17 @@ ok(waveDrive(0.95, 0.8) > steady, 'a hit above the baseline lifts');
 ok(waveDrive(0.6, 0.8) < steady, 'a dip falls further');
 ok(waveDrive(1, 1) <= 1 && waveDrive(0, 0) >= 0.02, 'the drive is bounded');
 
-// The real spectrum leans the row: a dark mix lights the bass end, a bright one the treble end.
-ok(spectralShape(10, 64, 100, 60) > spectralShape(50, 64, 100, 60), 'bass leans left');
-ok(spectralShape(53, 64, 5000, 1500) > spectralShape(10, 64, 5000, 1500), 'treble leans right');
-ok(spectralShape(32, 64, 1000, 600) > spectralShape(0, 64, 1000, 600), 'the middle peaks mid-row');
+// The played band fills the row: no dead ends, and the real skewness decides which side leans.
+ok(spectralShape(0, 64, 1000, 600) > 0.1, 'the left end is lit');
+ok(spectralShape(63, 64, 1000, 600) > 0.1, 'the right end is lit');
+ok(
+	spectralShape(20, 64, 1000, 600, 1.6) > spectralShape(44, 64, 1000, 600, 1.6),
+	'positive skew leans left'
+);
+ok(
+	spectralShape(44, 64, 1000, 600, -1.6) > spectralShape(20, 64, 1000, 600, -1.6),
+	'negative skew leans right'
+);
 ok(spectralShape(0, 64, Number.NaN, 100) === 0.5, 'no centroid, no lean');
 
 console.log('ok');

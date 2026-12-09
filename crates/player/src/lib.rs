@@ -16,7 +16,9 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 mod video;
 pub use video::{GlDisplay, Thumbnail, VideoRenderer};
 
+mod analyzer;
 mod decode;
+pub use analyzer::{Analyzer, BANDS as SPECTRUM_BANDS};
 pub use decode::decode_to_wav;
 
 #[derive(Debug, thiserror::Error)]
@@ -904,8 +906,14 @@ impl Player {
         read_metadata(self.mpv(), "af-metadata/wave/lavfi.astats.Overall.RMS_level")
     }
 
-    /// (level dBFS, spectral centroid Hz, spectral spread Hz, flatness) of the audible deck, all
-    /// from the same tap. `None` until every one has a value, so a partial window never animates.
+    /// Start the muted FFT analyzer that follows this player (idempotent per Player: call once at
+    /// startup and keep the handle).
+    pub fn start_analyzer(&self) -> Analyzer {
+        analyzer::spawn(self.decks.clone(), &self.decks.cache_dir)
+    }
+
+    /// (level dBFS, spectral centroid Hz, spread Hz, skewness) of the audible deck, all from the
+    /// same tap. `None` until every one has a value, so a partial window never animates.
     pub fn spectrum(&self) -> Option<(f64, f64, f64, f64)> {
         let mpv = self.mpv();
         let centroid = read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.centroid")?;
@@ -913,7 +921,7 @@ impl Player {
             self.level()?,
             centroid,
             read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.spread")?,
-            read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.flatness")?,
+            read_metadata(mpv, "af-metadata/wave/lavfi.aspectralstats.1.skewness")?,
         ))
     }
 
@@ -1393,7 +1401,7 @@ std::thread_local! {
 /// [`Player::spectrum`] can read them from `af-metadata`. Pass-through; it never changes the sound.
 fn level_tap() -> String {
     let graph = "astats=metadata=1:reset=1:length=0.05,\
-                 aspectralstats=measure=centroid+spread+flatness:win_size=2048:win_func=hann";
+                 aspectralstats=measure=centroid+spread+skewness:win_size=2048:win_func=hann";
     format!("@wave:lavfi=graph=%{}%{graph}", graph.len())
 }
 

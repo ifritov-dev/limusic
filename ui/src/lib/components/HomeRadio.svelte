@@ -29,6 +29,8 @@
 	import { t } from '$lib/i18n.svelte';
 
 	type Cached = { items: SongItem[]; continuation?: string };
+	/** How many bands the Rust analyzer publishes (crates/player/src/analyzer.rs). */
+	const BANDS = 32;
 
 	// `$state.raw`: the whole liked library arrives here, and a deep proxy over thousands of rows
 	// would tax every read for no benefit (same reason LibrarySongs uses it).
@@ -54,7 +56,7 @@
 	let baseline = 0;
 	const barHeight = (level: number) => (playing ? 8 + level * 84 : 6);
 	/** Bands the song is not actually playing are cut, not left as faint stubs. */
-	const barOpacity = (level: number) => (playing ? Math.min(1, Math.max(0, (level - 0.2) * 5)) : 1);
+	const barOpacity = (level: number) => (playing ? Math.min(1, Math.max(0, (level - 0.15) * 5)) : 1);
 
 	// Polls the audio tap only while this card's wave is what is playing, so ordinary listening
 	// pays nothing. The command reads one mpv property; it never touches the audio itself.
@@ -69,15 +71,30 @@
 			const heard = await api.getAudioSpectrum().catch(() => null);
 			if (cancelled || !heard) return;
 			const unit = levelToUnit(heard.level);
-			baseline += (unit - baseline) * 0.05;
+			baseline += (unit - baseline) * 0.06;
 			const drive = waveDrive(unit, baseline);
-			// The bars' own layout is the frequency axis: the real centroid and spread decide which
-			// end of the row is lit, and the fixed profile keeps a little texture across it.
+			const live = heard.bands?.length === BANDS && heard.bands.some((b) => b > 0.01);
+			const peak = live ? Math.max(0.2, ...heard.bands) : 1;
 			levels = levels.map((value, i) => {
-				const shape = 0.12 + 0.88 * spectralShape(i, levels.length, heard.centroid, heard.spread);
-				const profile = 0.6 + BARS[i] / 220;
-				const target = Math.min(1, Math.pow(drive, 0.75) * shape * profile);
-				const attack = 0.5 + ((i * 17) % 40) / 100;
+				// FFT bands are the real thing; the moments below only cover the analyzer's short
+				// warm-up after a track change.
+				let target: number;
+				if (live) {
+					const at = (i / (levels.length - 1)) * (heard.bands.length - 1);
+					const low = Math.floor(at);
+					const high = Math.min(heard.bands.length - 1, low + 1);
+					const band = heard.bands[low] * (1 - (at - low)) + heard.bands[high] * (at - low);
+					// Against the loudest band of this instant, then curved up: the row shows the
+					// shape of the spectrum, not 32 values that all sit near the top.
+					const relative = band / peak;
+					target = Math.min(1, Math.pow(relative, 1.5) * (0.55 + drive * 0.45));
+				} else {
+					const shape =
+						0.15 + 0.85 * spectralShape(i, levels.length, heard.centroid, heard.spread, heard.skewness);
+					const profile = 0.62 + BARS[i] / 240;
+					target = Math.min(1, Math.pow(drive, 0.65) * shape * profile);
+				}
+				const attack = 0.55 + ((i * 17) % 40) / 100;
 				const release = 0.06 + ((i * 29) % 12) / 100;
 				return followLevel(value, target, attack, release);
 			});

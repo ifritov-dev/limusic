@@ -75,7 +75,7 @@ export function levelToUnit(db: number | null | undefined): number {
  * snare reads as a hit even though the absolute level barely moves.
  */
 export function waveDrive(unit: number, baseline: number): number {
-	return Math.min(1, Math.max(0.02, 0.15 + unit * 0.85 + (unit - baseline) * 3.2));
+	return Math.min(1, Math.max(0.02, 0.12 + unit * 0.88 + (unit - baseline) * 3.6));
 }
 
 /** Meter smoothing: move `attack` of the way up, `release` of the way down, per sample. */
@@ -83,25 +83,24 @@ export function followLevel(prev: number, next: number, attack: number, release:
 	return prev + (next - prev) * (next > prev ? attack : release);
 }
 
-const BAR_LOW_HZ = 40;
-const BAR_HIGH_HZ = 12_000;
-const BAR_OCTAVES = Math.log2(BAR_HIGH_HZ / BAR_LOW_HZ);
-
 /**
- * How strongly bar `index` of `count` is lit by the real spectral centroid and spread: 1 at the
- * centroid, falling off a Gaussian on the same log-frequency axis the bars are laid out on. This
- * is what turns the two measured moments into a left-to-right shape instead of one flat level.
+ * How strongly bar `index` of `count` is lit. The row is the band the song is playing, not the
+ * whole audible range: that band is mapped across the full width so the wave always fills its
+ * space, and the real skewness decides whether its energy leans left or right.
  */
 export function spectralShape(
 	index: number,
 	count: number,
 	centroid: number,
-	spread: number
+	spread: number,
+	skewness = 0
 ): number {
 	if (count < 2 || !(centroid > 0) || !Number.isFinite(centroid)) return 0.5;
-	const at = Math.log2(BAR_LOW_HZ) + (index / (count - 1)) * BAR_OCTAVES;
-	const mu = Math.log2(Math.min(BAR_HIGH_HZ, Math.max(BAR_LOW_HZ, centroid)));
-	const sigma = Math.min(1.2, Math.max(0.35, spread / centroid));
-	const z = (at - mu) / sigma;
+	const relative = Math.min(2, Math.max(0.45, spread / centroid));
+	const lean = Math.min(2, Math.max(-2, Number.isFinite(skewness) ? skewness : 0));
+	const mu = 0.5 - lean * 0.12;
+	// Wide enough to reach both ends of the row: an empty edge would read as a broken meter.
+	const sigma = Math.min(0.55, Math.max(0.42, 0.4 + relative * 0.08));
+	const z = (index / (count - 1) - mu) / sigma;
 	return Math.exp(-0.5 * z * z);
 }

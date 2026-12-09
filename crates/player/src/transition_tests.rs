@@ -827,3 +827,21 @@ fn the_audio_tap_reports_the_output_level() {
     assert!(chain.contains("astats"), "tap missing from the chain: {chain}");
     p.stop().unwrap();
 }
+
+/// End to end for the wave analyzer: the muted second decode has to follow the audible deck's
+/// file, read its PCM, and publish real bands while the track plays.
+#[test]
+fn the_analyzer_hears_the_playing_track() {
+    let dir = std::env::temp_dir().join("limusic-analyzer-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("tone.wav");
+    wav(&input, 3.0, |t| tone(440.0, t));
+
+    let p = Player::new(dir.to_str().unwrap()).unwrap();
+    p.mpv().set_property("ao", "null").unwrap();
+    let analyzer = p.start_analyzer();
+    p.load(input.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
+    p.play().unwrap();
+    wait_for("analyzer bands", 8.0, || analyzer.bands().iter().any(|b| *b > 0.4));
+    p.stop().unwrap();
+}

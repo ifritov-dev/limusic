@@ -445,8 +445,10 @@ export interface AudioSpectrum {
 	centroid: number;
 	/** Standard deviation around the centroid, in Hz. */
 	spread: number;
-	/** 0 for tonal, 1 for noise-like. */
-	flatness: number;
+	/** Positive when the spectrum trails off toward the highs, negative the other way. */
+	skewness: number;
+	/** Real per-band levels from 40 Hz to 12 kHz, all zero until the analyzer hears a window. */
+	bands: number[];
 }
 export const getAudioSpectrum = () => invoke<AudioSpectrum | null>('get_audio_spectrum');
 export const seek = (position: number) => invoke<void>('seek', { position });

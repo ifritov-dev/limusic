@@ -4872,6 +4872,7 @@ dependencies = [
  "libc",
  "libmpv2",
  "libmpv2-sys",
+ "realfft",
  "serde",
  "tempfile",
  "thiserror 2.0.18",
