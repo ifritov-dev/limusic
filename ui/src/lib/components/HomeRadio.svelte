@@ -53,8 +53,8 @@
 	/** Slow average of the real level, so beats stand out against it. */
 	let baseline = 0;
 	const barHeight = (level: number) => (playing ? 8 + level * 84 : 6);
-	/** Bands the song is not actually playing fade out instead of sitting there as stubs. */
-	const barOpacity = (level: number) => (playing ? Math.min(1, Math.max(0, (level - 0.1) * 3.5)) : 1);
+	/** Bands the song is not actually playing are cut, not left as faint stubs. */
+	const barOpacity = (level: number) => (playing ? Math.min(1, Math.max(0, (level - 0.2) * 5)) : 1);
 
 	// Polls the audio tap only while this card's wave is what is playing, so ordinary listening
 	// pays nothing. The command reads one mpv property; it never touches the audio itself.
