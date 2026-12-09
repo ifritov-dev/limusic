@@ -62,14 +62,14 @@
 				const low = Math.floor(at);
 				const high = Math.min(bands.length - 1, low + 1);
 				const band = bands[low] * (1 - (at - low)) + bands[high] * (at - low);
-				const target = Math.min(1, Math.pow(band, 1.15));
-				const attack = 0.6 + ((i * 17) % 35) / 100;
-				const release = 0.08 + ((i * 29) % 12) / 100;
+				const target = Math.min(1, Math.pow(band, 1.35));
+				const attack = 0.8 + ((i * 17) % 21) / 100;
+				const release = 0.2 + ((i * 29) % 18) / 100;
 				return followLevel(value, target, attack, release);
 			});
 		};
 		poll();
-		const timer = setInterval(poll, 55);
+		const timer = setInterval(poll, 50);
 		return () => {
 			cancelled = true;
 			clearInterval(timer);
@@ -263,7 +263,7 @@
 	/* 120 ms: a touch longer than the 60 ms sample gap, so 16 Hz updates read as motion. */
 	.wave-bar {
 		transition:
-			height 90ms linear,
+			height 70ms linear,
 			background-color 300ms ease;
 	}
 
