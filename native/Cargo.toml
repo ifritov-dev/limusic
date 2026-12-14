@@ -63,6 +63,18 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The taskbar thumbnail toolbar (thumbbar.rs): ITaskbarList3 has no windows-sys wrapper, and
+# its clicks construct the souvlaki event limusic-core's media::handle_event consumes (core
+# does not re-export it). Both are the versions the tree already builds (core, the Tauri app),
+# so this adds edges, not packages.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+souvlaki = { version = "0.8.3", default-features = false, features = ["use_zbus"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # `font-kit` is what lays out and rasterises text on macOS. Without it the platform compiles and

@@ -52,7 +52,7 @@ mod tracks;
 mod video;
 mod widgets;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gpui::{
     div, prelude::*, px, relative, size, AnyView, App, Bounds, Context, Entity, FocusHandle,
@@ -237,6 +237,20 @@ pub(super) fn engine(
 
 pub(super) type BoxFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
+/// The bundled app icon for the window. GPUI reads `WindowOptions::icon` on X11; on Windows
+/// the window class instead takes icon GPUI loads from resource 1 of the .exe, which build.rs
+/// embeds (the same artwork), and a raw macOS binary has no Dock icon to set.
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    static ICON: OnceLock<Option<Arc<image::RgbaImage>>> = OnceLock::new();
+    ICON.get_or_init(|| {
+        let png = include_bytes!("../../../src-tauri/icons/icon.png");
+        image::load_from_memory_with_format(png, image::ImageFormat::Png)
+            .ok()
+            .map(|img| Arc::new(img.to_rgba8()))
+    })
+    .clone()
+}
+
 /// Open the main window over the app's models, `init` running in it before its views are made.
 /// The mini player closes it and builds it again: GPUI cannot hide a window, and Hyprland and sway
 /// ignore a minimize. The pages are made again too (their subscriptions die with their window), on
@@ -257,6 +271,7 @@ fn main_window(
         // compositor that insists on drawing one gets the kit's bar without window buttons.
         window_decorations: Some(gpui::WindowDecorations::Client),
         app_id: Some("limusic-native".into()),
+        icon: window_icon(),
         // The app's hard floor (#703).
         window_min_size: Some(size(px(640.), px(620.))),
         ..TitleBar::window_options()
@@ -275,6 +290,19 @@ fn main_window(
         made = Some(shell.clone());
         let focus = shell.read(cx).focus.clone();
         window.focus(&focus, cx);
+        // Windows: the SMTC session and the taskbar thumbnail toolbar bind to this HWND,
+        // which did not exist when the engine (and its media thread) was built.
+        #[cfg(target_os = "windows")]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = <Window as HasWindowHandle>::window_handle(window) {
+                if let RawWindowHandle::Win32(handle) = handle.as_raw() {
+                    let hwnd = handle.hwnd.get() as usize;
+                    limusic_core::media::attach_window(hwnd);
+                    crate::thumbbar::init(hwnd, cx);
+                }
+            }
+        }
         cx.new(|cx| Root::new(shell, window, cx))
     })?;
     if let Some(shell) = made {

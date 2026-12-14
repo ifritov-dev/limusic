@@ -11,6 +11,8 @@ mod model;
 mod probe;
 mod signin;
 mod theme;
+#[cfg(target_os = "windows")]
+mod thumbbar;
 mod tray;
 mod ui;
 
@@ -60,7 +62,9 @@ fn main() {
     i18n::init(db.get_setting("locale").as_deref());
 
     let front = host::App::new(front::NativeFront(tx.clone()));
-    // No webview here, so V8 is the only cipher engine.
+    // No webview here, so V8 is the only cipher engine. The window handle stays None: GPUI's
+    // window does not exist yet, so ui::main_window hands it to the media controls (and the
+    // taskbar toolbar) when it opens the window.
     let engine = boot::build(front, db, proxy.as_deref(), &data_dir, Arc::new(cipher::V8Js), None)
         .unwrap_or_else(|f| fatal(f));
     let state = engine.state.clone();
