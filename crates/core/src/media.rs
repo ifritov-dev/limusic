@@ -22,6 +22,7 @@ enum MediaUpdate {
     Duration(f64),
     Playback { playing: bool, pos: f64 },
     Volume(i64), // slider percent, 0-100
+    Hwnd(usize), // the main window appeared (again): (re)bind the SMTC session to it
 }
 
 /// App-side handle to the media-controls thread. Cheap to clone-send into. `None` when the OS
@@ -66,12 +67,30 @@ impl MediaHandle {
     }
 }
 
+/// The owner thread's sender, kept so a front-end whose window comes after the engine (GPUI
+/// builds the engine first) can hand the HWND over when the window opens. One media thread per
+/// process: the single-instance guard means only one app is ever running.
+static OWNER: OnceLock<Sender<MediaUpdate>> = OnceLock::new();
+
+/// Hand the owner thread the main window's HWND, which SMTC needs on Windows. Called when the
+/// window is created and again when it is recreated (tray, mini player): a session bound to the
+/// old window dies with it. Updates already pushed are held in the owner thread's mirror and
+/// replayed onto the session once it exists. A no-op before spawn.
+///
+/// The Tauri front-end passes the HWND through spawn instead and never calls this.
+pub fn attach_window(hwnd: usize) {
+    if let Some(tx) = OWNER.get() {
+        let _ = tx.send(MediaUpdate::Hwnd(hwnd));
+    }
+}
+
 /// Spawn the media-controls owner thread. Returns `None` if the platform controls can't be
 /// created (integration simply absent then — MPRIS-only fallback is blessed, context/16).
 ///
 /// `hwnd` is the main window's handle, which SMTC needs on Windows; Linux and macOS ignore it.
 pub fn spawn(app: App, hwnd: Option<usize>) -> Option<MediaHandle> {
     let (tx, rx) = channel::<MediaUpdate>();
+    let _ = OWNER.set(tx.clone());
     let spawned =
         std::thread::Builder::new().name("media-controls".into()).spawn(move || run(app, hwnd, rx));
     match spawned {
@@ -83,79 +102,112 @@ pub fn spawn(app: App, hwnd: Option<usize>) -> Option<MediaHandle> {
     }
 }
 
-// `duration` is reset per track in the Metadata arm; the lint can't see the loop's later reads.
-#[allow(unused_assignments)]
-fn run(app: App, hwnd: Option<usize>, rx: std::sync::mpsc::Receiver<MediaUpdate>) {
-    // On Windows SMTC needs the main window handle; Linux/macOS ignore it.
-    #[cfg(target_os = "windows")]
-    let hwnd = hwnd.map(|h| {
-        tracing::info!("Found main window HWND: {:?}", h as *mut std::ffi::c_void);
-        h as *mut std::ffi::c_void
-    });
+/// Create the session and wire its events to the same transport the UI keys drive. `None`
+/// (with a warning) when the platform refuses it, so the app runs on without OS controls.
+fn make_controls(app: &App, hwnd: Option<*mut std::ffi::c_void>) -> Option<MediaControls> {
     #[cfg(target_os = "windows")]
     if hwnd.is_none() {
         tracing::warn!(
             "No main window HWND found, skipping media controls on Windows to prevent panic"
         );
-        return;
+        return None;
     }
-    #[cfg(not(target_os = "windows"))]
-    let hwnd = {
-        let _ = hwnd;
-        None
-    };
-
     let config = PlatformConfig { dbus_name: "limusic", display_name: "Limusic", hwnd };
     let mut controls = match MediaControls::new(config) {
         Ok(c) => c,
         Err(e) => {
             tracing::warn!(error = ?e, "OS media controls unavailable — skipping (context/16)");
-            return;
+            return None;
         }
     };
     let cb_app = app.clone();
     if let Err(e) = controls.attach(move |event| handle_event(&cb_app, event)) {
         tracing::warn!(error = ?e, "media controls attach failed");
-        return;
+        return None;
     }
     tracing::info!("OS media controls attached");
+    Some(controls)
+}
 
-    // Owner-thread-local mirror of what the OS should show; rebuilt on each change.
+fn playback_state(playing: bool, pos: f64) -> MediaPlayback {
+    let progress = Some(MediaPosition(Duration::from_secs_f64(pos.max(0.0))));
+    if playing {
+        MediaPlayback::Playing { progress }
+    } else {
+        MediaPlayback::Paused { progress }
+    }
+}
+
+// `duration` is reset per track in the Metadata arm; the lint can't see the loop's later reads.
+#[allow(unused_assignments)]
+fn run(app: App, hwnd: Option<usize>, rx: std::sync::mpsc::Receiver<MediaUpdate>) {
+    // Owner-thread-local mirror of what the OS should show; rebuilt on each change, and
+    // replayed onto a session created later (a Windows window that arrives after the engine).
     let mut title = String::new();
     let mut artist = String::new();
     let mut album: Option<String> = None;
     let mut cover: Option<String> = None;
     let mut duration: Option<f64> = None;
+    let mut playback: Option<(bool, f64)> = None;
     #[cfg(target_os = "linux")]
     let mut volume: Option<i64> = None;
+
+    // Created now when the handle is already known (everywhere but a Windows window that
+    // does not exist yet); until then updates only move the mirror above.
+    #[cfg(target_os = "windows")]
+    let mut controls = hwnd.and_then(|h| make_controls(&app, Some(h as *mut std::ffi::c_void)));
+    #[cfg(not(target_os = "windows"))]
+    let mut controls = {
+        let _ = hwnd;
+        make_controls(&app, None)
+    };
 
     // `recv` blocks until the sender drops (app shutdown), keeping `controls` alive.
     while let Ok(update) = rx.recv() {
         match update {
+            // The window appeared (again). Rebinding drops the old session, whose window is
+            // gone, and replays the mirror so the new one opens showing the current track.
+            #[cfg(target_os = "windows")]
+            MediaUpdate::Hwnd(h) => {
+                controls = make_controls(&app, Some(h as *mut std::ffi::c_void));
+                if let Some(c) = &mut controls {
+                    if !title.is_empty() {
+                        apply_metadata(c, &title, &artist, &album, &cover, duration);
+                    }
+                    if let Some((playing, pos)) = playback {
+                        let _ = c.set_playback(playback_state(playing, pos));
+                    }
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            MediaUpdate::Hwnd(_) => {}
             MediaUpdate::Metadata { title: t, artist: a, album: al, cover: c } => {
                 title = t;
                 artist = a;
                 album = al;
                 cover = c;
                 duration = None; // new track — length not known until mpv reports it
-                apply_metadata(&mut controls, &title, &artist, &album, &cover, duration);
+                if let Some(c) = &mut controls {
+                    apply_metadata(c, &title, &artist, &album, &cover, duration);
+                }
             }
             MediaUpdate::Album(al) => {
                 album = Some(al);
-                apply_metadata(&mut controls, &title, &artist, &album, &cover, duration);
+                if let Some(c) = &mut controls {
+                    apply_metadata(c, &title, &artist, &album, &cover, duration);
+                }
             }
             MediaUpdate::Duration(secs) => {
                 duration = Some(secs);
-                apply_metadata(&mut controls, &title, &artist, &album, &cover, duration);
+                if let Some(c) = &mut controls {
+                    apply_metadata(c, &title, &artist, &album, &cover, duration);
+                }
             }
             MediaUpdate::Playback { playing, pos } => {
-                let progress = Some(MediaPosition(Duration::from_secs_f64(pos.max(0.0))));
-                let state = if playing {
-                    MediaPlayback::Playing { progress }
-                } else {
-                    MediaPlayback::Paused { progress }
-                };
-                let _ = controls.set_playback(state);
+                playback = Some((playing, pos));
+                if let Some(c) = &mut controls {
+                    let _ = c.set_playback(playback_state(playing, pos));
+                }
             }
             // MPRIS only: SMTC and NowPlaying have no per-app volume. Skipped when unchanged, as
             // every push is a D-Bus broadcast and a slider release repeats the drag's last value.
@@ -163,7 +215,9 @@ fn run(app: App, hwnd: Option<usize>, rx: std::sync::mpsc::Receiver<MediaUpdate>
             MediaUpdate::Volume(v) => {
                 if volume != Some(v) {
                     volume = Some(v);
-                    let _ = controls.set_volume(v as f64 / 100.0);
+                    if let Some(c) = &mut controls {
+                        let _ = c.set_volume(v as f64 / 100.0);
+                    }
                 }
             }
             #[cfg(not(target_os = "linux"))]
